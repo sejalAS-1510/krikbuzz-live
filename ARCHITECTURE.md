@@ -1,0 +1,97 @@
+# Architecture — Krikbuzz Live
+
+This document describes the **currently implemented Task 1 foundation** and the **planned architecture** for upcoming milestones. Features marked as *Planned* are not implemented yet.
+
+## 1. Current Implemented Architecture (Task 1)
+
+At this stage, Krikbuzz Live consists of a single monorepo with two npm workspaces (`client` and `server`):
+
+- **Client (`client/`):** A React 19 + Vite single-page app styled with Tailwind CSS v4. It renders a minimal landing page that calls `GET /api/health` via the native Fetch API to display live backend connectivity. In development, Vite proxies `/api` and `/ws` requests to `http://localhost:5000` (with WebSocket upgrade support pre-configured for `/ws`).
+- **Server (`server/`):** An Express.js application wrapped inside Node's native `http.createServer(app)` so a `ws` WebSocket server can be attached later without restructuring.
+  - `server/src/app.js` exports the configured Express app without listening on a port, enabling fast, isolated Supertest integration tests.
+  - `server/src/server.js` loads environment config, invokes the reusable Mongoose connection helper (`connectDB`), binds the HTTP server, and handles graceful shutdown on `SIGINT`/`SIGTERM`.
+  - Security headers (`helmet`), CORS (`cors`), JSON body parsing, API 404 responses, and centralized error handling are wired up.
+  - `GET /api/health` returns HTTP `200` and exact JSON `{"status":"ok"}`.
+  - In production (`NODE_ENV=production`), Express serves the built frontend from `client/dist` alongside the `/api` routes on the same origin.
+- **Database Layer (`server/src/config/db.js`):** Prepared with Mongoose. If `MONGODB_URI` is empty, it logs a warning and skips connection so local health checks work. If `MONGODB_URI` is provided, it enforces a real connection and aborts startup on failure.
+- **Testing (`server/tests/health.test.js`):** Vitest + Supertest tests import `app` directly with no live database or persistent listening socket.
+
+### Implemented Request Flow
+
+```mermaid
+flowchart LR
+    Browser["Browser (React + Vite)"]
+    ViteProxy["Vite Dev Proxy (/api, /ws)"]
+    ExpressApp["Express HTTP Server (server/src/app.js)"]
+    Health["GET /api/health"]
+    Static["Static Assets (client/dist, prod only)"]
+    DBHelper["Mongoose DB Config (optional in dev)"]
+
+    Browser -->|"dev: /api/health"| ViteProxy
+    ViteProxy -->|"http://localhost:5000"| ExpressApp
+    Browser -->|"prod: / and /api/health"| ExpressApp
+    ExpressApp --> Health
+    ExpressApp --> Static
+    ExpressApp -.->|"when MONGODB_URI is set"| DBHelper
+```
+
+## 2. Planned Full-System Architecture (Future Tasks)
+
+The target architecture below illustrates how upcoming modules will integrate cleanly into the existing structure:
+
+```mermaid
+flowchart TD
+    Clients["Web/Mobile Clients (50+ concurrent)"]
+    subgraph Edge["Single Origin / Proxy"]
+        HTTP["REST API (/api/*)"]
+        WS["WebSocket Gateway (/ws via ws)"]
+    end
+
+    subgraph Backend["Node.js + Express + HTTP Server"]
+        Auth["Auth Module (JWT + bcrypt)"]
+        MatchAPI["Match, Predictions & Leaderboard API"]
+        Sim["Automated Cricket Simulator"]
+        WSManager["WS Connection & Recovery Manager"]
+        AIService["AI Service (Commentary & Ask the Match)"]
+    end
+
+    subgraph Data["Persistence & External Services"]
+        Mongo["MongoDB Atlas (Mongoose)"]
+        Redis["Redis Pub/Sub (Horizontal Scaling)"]
+        Groq["Groq API (LLM Inference)"]
+    end
+
+    Clients -->|"REST"| HTTP
+    Clients <-->|"Real-time events (<1s)"| WS
+    HTTP --> Auth
+    HTTP --> MatchAPI
+    HTTP --> AIService
+    WS <--> WSManager
+    Sim -->|"Ball-by-ball events"| Mongo
+    Sim -->|"Publish delivery event"| Redis
+    Redis -->|"Fan-out across nodes"| WSManager
+    WSManager -->|"Sequence-based replay"| Mongo
+    Auth --> Mongo
+    MatchAPI --> Mongo
+    AIService --> Mongo
+    AIService --> Groq
+```
+
+## 3. Technology Choices & Trade-offs
+
+| Choice | Reason | Trade-off |
+| --- | --- | --- |
+| **npm Workspaces (single repo)** | Keeps client and server together with one `npm install` and shared root scripts for a solo competition workflow. | Less isolation than completely separate repos, but much faster iteration. |
+| **React + Vite (JavaScript ES Modules)** | Fast HMR, minimal boilerplate, interview-friendly readability, and clean SPA build served by Express. | No built-in SSR or compile-time type checking (intentionally avoided per project rules). |
+| **Tailwind CSS v4 (`@tailwindcss/vite`)** | Utility-first styling with zero PostCSS config files and consistent dark navy/emerald design tokens. | Class names can become verbose on complex components if not extracted thoughtfully. |
+| **Express + `http.createServer` (app/server split)** | Keeps HTTP server ready for native `ws` attachment while letting Supertest import `app.js` cleanly without opening ports. | Slightly more initial wiring than calling `app.listen()` directly. |
+| **Native `ws` (planned) instead of Socket.IO** | Lightweight, low-overhead WebSocket framing ideal for predictable `<1s` delivery and custom sequence-based replay. | Reconnection backoff, heartbeats, and room broadcasting must be written explicitly. |
+| **Mongoose + MongoDB Atlas** | Flexible document schema suited for matches, ball-by-ball deliveries, predictions, and chat messages. | Requires careful indexing for sequence replay and leaderboard queries. |
+| **Redis Pub/Sub (planned)** | Decouples match event producers from WebSocket server instances for horizontal scaling. | Adds an extra infrastructure dependency when scaling beyond one process. |
+| **Groq API (planned)** | Low-latency LLM inference suitable for near-real-time cricket commentary and Q&A. | External API dependency; requires graceful fallbacks and rate-limit handling. |
+| **Vitest + Supertest** | Fast ESM-native test runner with clean HTTP assertions without starting persistent servers. | Focused on integration/unit tests; browser E2E testing would require a separate tool if needed later. |
+
+## 4. Feature Boundary Summary
+
+- **Implemented now:** Project structure, root scripts, env templates, Express HTTP server, `GET /api/health` (`{"status":"ok"}`), optional MongoDB config, error/404 handling, graceful shutdown, minimal React landing page with live health check, Vite `/api` and `/ws` proxy, Vitest/Supertest test, production build & static serving.
+- **Not yet implemented:** Authentication, MongoDB schemas/models, cricket simulator, WebSocket server, replay/recovery, predictions, leaderboard, fan chat, Groq AI commentary, Ask the Match, Redis Pub/Sub.
