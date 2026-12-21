@@ -38,6 +38,9 @@ temp/
 Thumbs.db
 desktop.ini
 
+# Local deployment metadata
+.deployinn.json
+
 # Editor directories
 .vscode/
 .idea/

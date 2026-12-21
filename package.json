@@ -20,8 +20,10 @@
     "test": "npm test --workspace=server",
     "create-admin": "npm run create-admin --workspace=server"
   },
-  "devDependencies": {
-    "concurrently": "^9.1.2",
+  "dependencies": {
     "cross-env": "^7.0.3"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
   }
 }

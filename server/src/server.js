@@ -1,6 +1,6 @@
 import http from 'node:http';
 import app from './app.js';
-import { env } from './config/env.js';
+import { env, validateProductionEnv } from './config/env.js';
 import { connectDB, disconnectDB } from './config/db.js';
 
 const server = http.createServer(app);
@@ -49,6 +49,7 @@ const shutdown = async (signal) => {
 
 const startServer = async () => {
   try {
+    validateProductionEnv();
     await connectDB();
 
     server.on('error', (error) => {
@@ -56,11 +57,19 @@ const startServer = async () => {
       process.exit(1);
     });
 
-    server.listen(env.port, () => {
+    const isProduction = env.nodeEnv === 'production';
+    const host = isProduction ? '0.0.0.0' : undefined;
+    const onListening = () => {
       console.log(
-        `[Server] Krikbuzz Live API listening on http://localhost:${env.port} (${env.nodeEnv})`
+        `[Server] Krikbuzz Live API listening on http://${host || 'localhost'}:${env.port} (${env.nodeEnv})`
       );
-    });
+    };
+
+    if (host) {
+      server.listen(env.port, host, onListening);
+    } else {
+      server.listen(env.port, onListening);
+    }
   } catch (error) {
     console.error('[Server] Startup aborted:', error.message.replace(/mongodb(?:\+srv)?:\/\/\S+/gi, '[REDACTED_MONGODB_URI]'));
     process.exit(1);

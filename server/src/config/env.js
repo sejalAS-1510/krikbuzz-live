@@ -21,3 +21,23 @@ export const env = Object.freeze({
   jwtSecret: (process.env.JWT_SECRET || '').trim(),
   jwtExpiresIn: (process.env.JWT_EXPIRES_IN || '7d').trim(),
 });
+
+export const validateProductionEnv = () => {
+  if (env.nodeEnv !== 'production') {
+    return;
+  }
+
+  const missing = [];
+  if (!env.mongodbUri) {
+    missing.push('MONGODB_URI');
+  }
+  if (!env.jwtSecret) {
+    missing.push('JWT_SECRET');
+  }
+
+  if (missing.length > 0) {
+    throw new Error(
+      `Missing required production environment variable(s): ${missing.join(', ')}.`
+    );
+  }
+};

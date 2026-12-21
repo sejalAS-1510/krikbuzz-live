@@ -132,6 +132,35 @@ Run all commands from the repository root:
 | `npm test` | Run automated Vitest + Supertest tests |
 | `npm run create-admin` | Manually create an admin user from `ADMIN_*` env vars |
 
+## Production Build & Startup
+
+The repository is structured as a single npm workspace (`client` and `server`) that builds and runs as one origin in production:
+
+1. **Install dependencies:**
+   ```bash
+   npm install
+   ```
+   *(On hosting platforms that prune development dependencies before startup, `cross-env` is included in root `dependencies` so `npm start` continues to work. If you skip devDependencies during install, build the frontend first or install build dependencies during the build step.)*
+
+2. **Build the frontend bundle (`client/dist`):**
+   ```bash
+   npm run build
+   ```
+
+3. **Configure production environment variables** (via your hosting provider's secret/env settings — never commit secrets):
+   - `NODE_ENV=production`
+   - `PORT` (optional; defaults to `5000`, automatically respects host-assigned port)
+   - `MONGODB_URI` (required — startup aborts if missing or unreachable)
+   - `JWT_SECRET` (required — startup aborts if missing; no hardcoded fallback)
+   - `JWT_EXPIRES_IN` (optional; defaults to `7d`)
+   - `CLIENT_URL` (recommended — set to the public origin URL for CORS consistency)
+
+4. **Start the production server:**
+   ```bash
+   npm start
+   ```
+   In production, the server validates required secrets (`MONGODB_URI`, `JWT_SECRET`), connects to and pings MongoDB, binds to `0.0.0.0:$PORT`, serves `/api/*` endpoints (including `GET /api/health` returning `{"status":"ok"}`), and serves the built SPA from `client/dist` (including direct navigation to `/login` and `/signup`).
+
 ## Feature Status
 
 | Feature | Status |
@@ -163,3 +192,4 @@ Run all commands from the repository root:
 | 2026-12-21 | Task 2: MongoDB Atlas Integration | Hardened `server/src/config/db.js` (explicit `krikbuzz_live` database name, reuse check, lifecycle listeners, sanitized error logs, ping check, required in production) and graceful shutdown handling in `server/src/server.js`. | Verified live Atlas connection, ping (`{"ok":true,"dbName":"krikbuzz_live"}`), 0 dummy collections created, production missing-URI failure, dev fallback warning, `SIGTERM` graceful shutdown, `npm test`, and `npm run build`. |
 | 2026-12-21 | Task 3: Backend Authentication & RBAC | Implemented `User` model, input validation, HS256 JWT helpers, `authenticate`/`requireRole` middleware, auth controller/routes (`signup`, `login`, `me`), duplicate-key/validation error handling, `createAdmin.js` CLI script, and isolated `mongodb-memory-server` test suite. | Verified via Vitest + Supertest auth/RBAC tests, health tests, `npm run build`, `npm audit --omit=dev`, and Atlas startup check (no admin created automatically and real Atlas untouched by tests). |
 | 2026-12-21 | Task 4: Frontend Authentication & Design System | Implemented the dark sports design system, original inline SVG cricket logo, responsive `Navbar`, `FormInput`, `GuestRoute`, extended Fetch `api.js`, `AuthContext`/`useAuth` (`sessionStorage` token with 401 vs network error separation), and `/`, `/login`, `/signup` pages. | Verified via `npm run build`, existing backend `npm test` suite, mocked API/validation checks, and headless browser E2E checks across `360px`, `768px`, and `1440px` viewports (no Atlas accounts created). |
+| 2026-12-21 | Task 5: Production Deployment Readiness | Moved `cross-env` from root `devDependencies` to `dependencies`, added `validateProductionEnv()` enforcing `MONGODB_URI` and `JWT_SECRET` before connecting/listening in production, bound the HTTP server to `0.0.0.0` in production while preserving dev binding, ignored `.deployinn.json` in `.gitignore`, and documented generic production build/startup steps in `README.md`. | Verified via `npm test`, `npm run build`, `npm audit --omit=dev`, production startup checks (`/api/health`, `/`, `/login`, `/signup`, custom `PORT`, CORS headers, bundle URL check), and missing-secret startup abort checks. |
