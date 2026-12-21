@@ -6,15 +6,14 @@ The planned full application features a live scoreboard, ball-by-ball feed, auto
 
 ## Tech Stack
 
-### Currently Implemented (Tasks 1–2)
+### Currently Implemented (Tasks 1–3)
 - **Frontend:** React 19, Vite, JavaScript (ES Modules), Tailwind CSS v4, Lucide React, React Router, Native Fetch API
-- **Backend:** Node.js, Express.js (ES Modules), Node `http.createServer`, Mongoose 9, MongoDB Node.js Driver 7, dotenv, CORS, Helmet, nodemon
+- **Backend:** Node.js, Express.js (ES Modules), Node `http.createServer`, Mongoose 9, MongoDB Node.js Driver 7, bcrypt, jsonwebtoken, dotenv, CORS, Helmet, nodemon
 - **Database:** MongoDB Atlas (`krikbuzz_live` database verified via ping)
-- **Testing:** Vitest 5, Supertest
+- **Testing:** Vitest 5, Supertest, `mongodb-memory-server` (isolated auth integration tests)
 - **Tooling:** npm Workspaces, concurrently, cross-env
 
 ### Planned (Future Tasks)
-- **Authentication:** JWT and bcrypt
 - **Real-time Layer:** Native WebSocket using `ws`
 - **AI Features:** Groq API (commentary and Ask the Match)
 - **Horizontal Scaling:** Redis Pub/Sub
@@ -78,13 +77,45 @@ JWT_EXPIRES_IN=7d
 CLIENT_URL=http://localhost:5173
 GROQ_API_KEY=
 REDIS_URL=
+
+# Used only by the manual admin creation CLI script (npm run create-admin)
+ADMIN_NAME=
+ADMIN_EMAIL=
+ADMIN_PASSWORD=
 ```
 
 Notes:
 - In **production**, `MONGODB_URI` is required — startup aborts if it is missing or unreachable.
 - In **local development**, `GET /api/health` still works if `MONGODB_URI` is empty (with an explicit warning logged).
 - When `MONGODB_URI` is supplied, the server connects to the `krikbuzz_live` database, verifies connectivity with a ping, and logs lifecycle events before accepting HTTP requests.
+- `JWT_SECRET` has **no hardcoded fallback**. Generate a strong random secret (e.g., `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) and add it to `server/.env`.
 - Real `.env` files are ignored by Git. Never commit secrets.
+
+## Authentication API & Middleware
+
+| Endpoint | Auth | Status Codes | Description |
+| --- | --- | --- | --- |
+| `POST /api/auth/signup` | Public | `201`, `400`, `409`, `500` | Registers a new `fan` account (ignores any client-supplied `role`), hashes password with bcrypt (12 salt rounds), returns `{ token, user }`. |
+| `POST /api/auth/login` | Public | `200`, `400`, `401`, `500` | Normalizes email, compares bcrypt hash, returns `{ token, user }`. Uses a generic `401` message for both unknown email and wrong password. |
+| `GET /api/auth/me` | Bearer JWT | `200`, `401`, `500` | Verifies HS256 JWT, loads current user from MongoDB, returns `{ user }`. |
+
+### Reusable Middleware (`server/src/middleware/auth.js`)
+- `authenticate`: Validates `Authorization: Bearer <token>` using HS256, checks expiry and signature, loads the user from MongoDB, rejects deleted/missing users with `401`, and attaches `{ id, name, email, role }` to `req.user`.
+- `requireRole(...allowedRoles)`: Enforces role access (`fan`, `admin`), returning `401` when unauthenticated and `403` when the authenticated user lacks permission.
+
+### Creating an Admin Account (CLI Only)
+
+There is no public admin registration endpoint. To create an admin manually, supply `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` in your environment (never hardcoded or committed) and run:
+
+```bash
+# Windows PowerShell example
+$env:ADMIN_NAME="Match Admin"
+$env:ADMIN_EMAIL="admin@example.com"
+$env:ADMIN_PASSWORD="ReplaceWithStrongPassword!"
+npm run create-admin
+```
+
+The script refuses to create duplicate admin accounts and refuses to silently promote an existing `fan` account. It never prints passwords, hashes, or tokens.
 
 ## Available Commands
 
@@ -99,6 +130,7 @@ Run all commands from the repository root:
 | `npm run build` | Build the production frontend into `client/dist` |
 | `npm start` | Start the production Express server serving `client/dist` and `/api` on one domain |
 | `npm test` | Run automated Vitest + Supertest tests |
+| `npm run create-admin` | Manually create an admin user from `ADMIN_*` env vars |
 
 ## Feature Status
 
@@ -112,7 +144,8 @@ Run all commands from the repository root:
 | Vite proxy for `/api` and `/ws` | Implemented |
 | Vitest + Supertest health endpoint test | Implemented |
 | Production build & single-origin Express static serving | Implemented |
-| JWT & bcrypt authentication | Not started |
+| JWT & bcrypt authentication (`signup`, `login`, `me`) | Implemented & tested |
+| Role-based authorization middleware (`fan`, `admin`) & admin CLI script | Implemented & tested |
 | Live scoreboard & ball-by-ball feed | Not started |
 | Automated cricket simulator | Not started |
 | WebSocket server (`ws`) & missed-delivery recovery | Not started |
@@ -128,3 +161,4 @@ Run all commands from the repository root:
 | 2026-12-21 | Task 1: Project Initialization | Assisted with scaffolding the npm workspace structure, Express backend foundation, React + Vite + Tailwind landing page, Vite proxy config, Vitest/Supertest health check test, `.gitignore`, and initial documentation. | All code reviewed and verified locally via automated tests, production build, and live dev/prod health checks. |
 | 2026-12-21 | Security Audit & Upgrades | Investigated `npm audit` findings and, after approval, upgraded `mongoose` (`^9.13.6`) and `vitest` (`^5.1.2`) without `--force`. | Verified `npm audit --omit=dev` shows 0 vulnerabilities; `npm test`, `npm run build`, and servers passed. |
 | 2026-12-21 | Task 2: MongoDB Atlas Integration | Hardened `server/src/config/db.js` (explicit `krikbuzz_live` database name, reuse check, lifecycle listeners, sanitized error logs, ping check, required in production) and graceful shutdown handling in `server/src/server.js`. | Verified live Atlas connection, ping (`{"ok":true,"dbName":"krikbuzz_live"}`), 0 dummy collections created, production missing-URI failure, dev fallback warning, `SIGTERM` graceful shutdown, `npm test`, and `npm run build`. |
+| 2026-12-21 | Task 3: Backend Authentication & RBAC | Implemented `User` model, input validation, HS256 JWT helpers, `authenticate`/`requireRole` middleware, auth controller/routes (`signup`, `login`, `me`), duplicate-key/validation error handling, `createAdmin.js` CLI script, and isolated `mongodb-memory-server` test suite. | Verified via Vitest + Supertest auth/RBAC tests, health tests, `npm run build`, `npm audit --omit=dev`, and Atlas startup check (no admin created automatically and real Atlas untouched by tests). |

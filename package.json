@@ -17,7 +17,8 @@
     "dev:server": "npm run dev --workspace=server",
     "build": "npm run build --workspace=client",
     "start": "cross-env NODE_ENV=production node server/src/server.js",
-    "test": "npm test --workspace=server"
+    "test": "npm test --workspace=server",
+    "create-admin": "npm run create-admin --workspace=server"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

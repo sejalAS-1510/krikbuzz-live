@@ -18,4 +18,6 @@ export const env = Object.freeze({
   nodeEnv: process.env.NODE_ENV || 'development',
   mongodbUri: (process.env.MONGODB_URI || '').trim(),
   clientUrl: (process.env.CLIENT_URL || 'http://localhost:5173').trim(),
+  jwtSecret: (process.env.JWT_SECRET || '').trim(),
+  jwtExpiresIn: (process.env.JWT_EXPIRES_IN || '7d').trim(),
 });

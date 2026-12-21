@@ -1,8 +1,8 @@
 # Architecture — Krikbuzz Live
 
-This document describes the **currently implemented foundation (Tasks 1–2)** and the **planned architecture** for upcoming milestones. Features marked as *Planned* are not implemented yet.
+This document describes the **currently implemented foundation (Tasks 1–3)** and the **planned architecture** for upcoming milestones. Features marked as *Planned* are not implemented yet.
 
-## 1. Current Implemented Architecture (Tasks 1–2)
+## 1. Current Implemented Architecture (Tasks 1–3)
 
 At this stage, Krikbuzz Live consists of a single monorepo with two npm workspaces (`client` and `server`):
 
@@ -19,7 +19,13 @@ At this stage, Krikbuzz Live consists of a single monorepo with two npm workspac
   - Sanitizes logged error messages so connection URIs/credentials are never printed.
   - Enforces `MONGODB_URI` in `production` (aborts startup if missing) while allowing local development without a URI with an explicit warning.
   - Disconnects cleanly on `SIGINT`/`SIGTERM` during graceful shutdown in `server/src/server.js`.
-- **Testing (`server/tests/health.test.js`):** Vitest + Supertest tests import `app` directly with no live database or persistent listening socket.
+- **Authentication & Authorization (`server/src/models/User.js`, `utils/jwt.js`, `utils/validation.js`, `middleware/auth.js`, `controllers/authController.js`, `routes/authRoutes.js`):**
+  - `POST /api/auth/signup` validates input (email format, name 2–50 chars, password 8 chars min / 72 UTF-8 bytes max), hashes passwords with `bcrypt` (12 salt rounds), always assigns `role: 'fan'`, enforces unique lowercase email via MongoDB unique index, and returns `{ token, user }`.
+  - `POST /api/auth/login` normalizes email, compares bcrypt hash, returns generic `401` on invalid email or password, and returns `{ token, user }`.
+  - `GET /api/auth/me` and reusable `authenticate` middleware verify `Authorization: Bearer <token>` using HS256 strictly (no hardcoded fallback secret), reload the current user from MongoDB (rejecting deleted users), and attach the safe profile to `req.user`.
+  - Reusable `requireRole(...roles)` middleware returns `401` when unauthenticated and `403` when the authenticated role lacks permission.
+  - Standalone CLI script `server/src/scripts/createAdmin.js` provisions admin accounts from environment variables without exposing a public admin signup route or silently promoting existing fan accounts.
+- **Testing (`server/tests/health.test.js`, `server/tests/auth.test.js`):** Vitest 5 + Supertest tests cover `/api/health` without any database, and auth/RBAC integration flows against an isolated `mongodb-memory-server` instance (never modifying Atlas).
 
 ### Implemented Request Flow
 
@@ -98,5 +104,5 @@ flowchart TD
 
 ## 4. Feature Boundary Summary
 
-- **Implemented now:** Project structure, root scripts, env templates, Express HTTP server, `GET /api/health` (`{"status":"ok"}`), reusable MongoDB Atlas connection (`krikbuzz_live`) verified via ping with lifecycle events and production enforcement, error/404 handling, graceful `SIGINT`/`SIGTERM` shutdown, minimal React landing page with live health check, Vite `/api` and `/ws` proxy, Vitest 5/Supertest tests, production build & static serving.
-- **Not yet implemented:** Authentication, MongoDB schemas/models, cricket simulator, WebSocket server, replay/recovery, predictions, leaderboard, fan chat, Groq AI commentary, Ask the Match, Redis Pub/Sub.
+- **Implemented now:** Project structure, root scripts, env templates, Express HTTP server, `GET /api/health` (`{"status":"ok"}`), reusable MongoDB Atlas connection (`krikbuzz_live`) verified via ping with lifecycle events and production enforcement, backend authentication (`signup`, `login`, `me`) with bcrypt + HS256 JWT, `fan`/`admin` RBAC middleware, CLI admin creation script, error/404 handling, graceful `SIGINT`/`SIGTERM` shutdown, minimal React landing page with live health check, Vite `/api` and `/ws` proxy, Vitest 5/Supertest tests (including isolated `mongodb-memory-server` auth tests), production build & static serving.
+- **Not yet implemented:** Frontend authentication UI, cricket match schemas/models, cricket simulator, WebSocket server, replay/recovery, predictions, leaderboard, fan chat, Groq AI commentary, Ask the Match, Redis Pub/Sub.
