@@ -1,8 +1,8 @@
 # Architecture — Krikbuzz Live
 
-This document describes the **currently implemented Task 1 foundation** and the **planned architecture** for upcoming milestones. Features marked as *Planned* are not implemented yet.
+This document describes the **currently implemented foundation (Tasks 1–2)** and the **planned architecture** for upcoming milestones. Features marked as *Planned* are not implemented yet.
 
-## 1. Current Implemented Architecture (Task 1)
+## 1. Current Implemented Architecture (Tasks 1–2)
 
 At this stage, Krikbuzz Live consists of a single monorepo with two npm workspaces (`client` and `server`):
 
@@ -13,7 +13,12 @@ At this stage, Krikbuzz Live consists of a single monorepo with two npm workspac
   - Security headers (`helmet`), CORS (`cors`), JSON body parsing, API 404 responses, and centralized error handling are wired up.
   - `GET /api/health` returns HTTP `200` and exact JSON `{"status":"ok"}`.
   - In production (`NODE_ENV=production`), Express serves the built frontend from `client/dist` alongside the `/api` routes on the same origin.
-- **Database Layer (`server/src/config/db.js`):** Prepared with Mongoose. If `MONGODB_URI` is empty, it logs a warning and skips connection so local health checks work. If `MONGODB_URI` is provided, it enforces a real connection and aborts startup on failure.
+- **Database Layer (`server/src/config/db.js`):** Single reusable Mongoose 9 connection targeting the `krikbuzz_live` database with MongoDB Node.js Driver 7 (`serverSelectionTimeoutMS: 10000`, `connectTimeoutMS: 10000`, `socketTimeoutMS: 45000`; no deprecated options).
+  - Registers `connected`, `reconnected`, `disconnected`, and `error` lifecycle listeners once.
+  - Verifies connectivity with an admin `ping` before the HTTP server starts accepting requests.
+  - Sanitizes logged error messages so connection URIs/credentials are never printed.
+  - Enforces `MONGODB_URI` in `production` (aborts startup if missing) while allowing local development without a URI with an explicit warning.
+  - Disconnects cleanly on `SIGINT`/`SIGTERM` during graceful shutdown in `server/src/server.js`.
 - **Testing (`server/tests/health.test.js`):** Vitest + Supertest tests import `app` directly with no live database or persistent listening socket.
 
 ### Implemented Request Flow
@@ -25,14 +30,14 @@ flowchart LR
     ExpressApp["Express HTTP Server (server/src/app.js)"]
     Health["GET /api/health"]
     Static["Static Assets (client/dist, prod only)"]
-    DBHelper["Mongoose DB Config (optional in dev)"]
+    DB["MongoDB Atlas (krikbuzz_live)"]
 
     Browser -->|"dev: /api/health"| ViteProxy
     ViteProxy -->|"http://localhost:5000"| ExpressApp
     Browser -->|"prod: / and /api/health"| ExpressApp
     ExpressApp --> Health
     ExpressApp --> Static
-    ExpressApp -.->|"when MONGODB_URI is set"| DBHelper
+    ExpressApp -->|"connect + ping on startup"| DB
 ```
 
 ## 2. Planned Full-System Architecture (Future Tasks)
@@ -93,5 +98,5 @@ flowchart TD
 
 ## 4. Feature Boundary Summary
 
-- **Implemented now:** Project structure, root scripts, env templates, Express HTTP server, `GET /api/health` (`{"status":"ok"}`), optional MongoDB config, error/404 handling, graceful shutdown, minimal React landing page with live health check, Vite `/api` and `/ws` proxy, Vitest/Supertest test, production build & static serving.
+- **Implemented now:** Project structure, root scripts, env templates, Express HTTP server, `GET /api/health` (`{"status":"ok"}`), reusable MongoDB Atlas connection (`krikbuzz_live`) verified via ping with lifecycle events and production enforcement, error/404 handling, graceful `SIGINT`/`SIGTERM` shutdown, minimal React landing page with live health check, Vite `/api` and `/ws` proxy, Vitest 5/Supertest tests, production build & static serving.
 - **Not yet implemented:** Authentication, MongoDB schemas/models, cricket simulator, WebSocket server, replay/recovery, predictions, leaderboard, fan chat, Groq AI commentary, Ask the Match, Redis Pub/Sub.

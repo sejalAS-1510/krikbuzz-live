@@ -6,14 +6,14 @@ The planned full application features a live scoreboard, ball-by-ball feed, auto
 
 ## Tech Stack
 
-### Currently Implemented (Task 1)
+### Currently Implemented (Tasks 1–2)
 - **Frontend:** React 19, Vite, JavaScript (ES Modules), Tailwind CSS v4, Lucide React, React Router, Native Fetch API
-- **Backend:** Node.js, Express.js (ES Modules), Node `http.createServer`, Mongoose (connection layer ready), dotenv, CORS, Helmet, nodemon
-- **Testing:** Vitest, Supertest
+- **Backend:** Node.js, Express.js (ES Modules), Node `http.createServer`, Mongoose 9, MongoDB Node.js Driver 7, dotenv, CORS, Helmet, nodemon
+- **Database:** MongoDB Atlas (`krikbuzz_live` database verified via ping)
+- **Testing:** Vitest 5, Supertest
 - **Tooling:** npm Workspaces, concurrently, cross-env
 
 ### Planned (Future Tasks)
-- **Database:** MongoDB Atlas (active connection once `MONGODB_URI` is configured)
 - **Authentication:** JWT and bcrypt
 - **Real-time Layer:** Native WebSocket using `ws`
 - **AI Features:** Groq API (commentary and Ask the Match)
@@ -81,8 +81,9 @@ REDIS_URL=
 ```
 
 Notes:
-- `GET /api/health` works in local development even when `MONGODB_URI` is empty. When `MONGODB_URI` is not configured, the server logs a clear warning and skips the database connection.
-- When `MONGODB_URI` is supplied, the server validates the connection explicitly and aborts startup if MongoDB cannot be reached.
+- In **production**, `MONGODB_URI` is required — startup aborts if it is missing or unreachable.
+- In **local development**, `GET /api/health` still works if `MONGODB_URI` is empty (with an explicit warning logged).
+- When `MONGODB_URI` is supplied, the server connects to the `krikbuzz_live` database, verifies connectivity with a ping, and logs lifecycle events before accepting HTTP requests.
 - Real `.env` files are ignored by Git. Never commit secrets.
 
 ## Available Commands
@@ -105,7 +106,7 @@ Run all commands from the repository root:
 | --- | --- |
 | Repository & npm workspace setup | Implemented |
 | Express HTTP server with `GET /api/health` | Implemented |
-| Reusable MongoDB connection helper | Implemented (unconfigured locally until `MONGODB_URI` is set) |
+| Reusable MongoDB Atlas connection (`krikbuzz_live`) with ping & lifecycle events | Implemented & verified |
 | Centralized error handling, API 404, graceful shutdown | Implemented |
 | Minimal React + Vite + Tailwind landing page with live health check | Implemented |
 | Vite proxy for `/api` and `/ws` | Implemented |
@@ -125,3 +126,5 @@ Run all commands from the repository root:
 | Date | Stage | How AI Was Used | Verification & Notes |
 | --- | --- | --- | --- |
 | 2026-12-21 | Task 1: Project Initialization | Assisted with scaffolding the npm workspace structure, Express backend foundation, React + Vite + Tailwind landing page, Vite proxy config, Vitest/Supertest health check test, `.gitignore`, and initial documentation. | All code reviewed and verified locally via automated tests, production build, and live dev/prod health checks. |
+| 2026-12-21 | Security Audit & Upgrades | Investigated `npm audit` findings and, after approval, upgraded `mongoose` (`^9.13.6`) and `vitest` (`^5.1.2`) without `--force`. | Verified `npm audit --omit=dev` shows 0 vulnerabilities; `npm test`, `npm run build`, and servers passed. |
+| 2026-12-21 | Task 2: MongoDB Atlas Integration | Hardened `server/src/config/db.js` (explicit `krikbuzz_live` database name, reuse check, lifecycle listeners, sanitized error logs, ping check, required in production) and graceful shutdown handling in `server/src/server.js`. | Verified live Atlas connection, ping (`{"ok":true,"dbName":"krikbuzz_live"}`), 0 dummy collections created, production missing-URI failure, dev fallback warning, `SIGTERM` graceful shutdown, `npm test`, and `npm run build`. |

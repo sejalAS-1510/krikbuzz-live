@@ -6,6 +6,18 @@ import { connectDB, disconnectDB } from './config/db.js';
 const server = http.createServer(app);
 let isShuttingDown = false;
 
+const closeDatabaseAndExit = async (exitCode, forceExitTimer) => {
+  try {
+    await disconnectDB();
+    clearTimeout(forceExitTimer);
+    process.exit(exitCode);
+  } catch (dbError) {
+    console.error('[DB] Error during disconnect:', dbError.message);
+    clearTimeout(forceExitTimer);
+    process.exit(1);
+  }
+};
+
 const shutdown = async (signal) => {
   if (isShuttingDown) {
     return;
@@ -19,6 +31,11 @@ const shutdown = async (signal) => {
   }, 10000);
   forceExitTimer.unref();
 
+  if (!server.listening) {
+    await closeDatabaseAndExit(0, forceExitTimer);
+    return;
+  }
+
   server.close(async (closeError) => {
     if (closeError) {
       console.error('[Server] Error closing HTTP server:', closeError.message);
@@ -26,15 +43,7 @@ const shutdown = async (signal) => {
       console.log('[Server] HTTP server closed.');
     }
 
-    try {
-      await disconnectDB();
-      clearTimeout(forceExitTimer);
-      process.exit(closeError ? 1 : 0);
-    } catch (dbError) {
-      console.error('[DB] Error during disconnect:', dbError.message);
-      clearTimeout(forceExitTimer);
-      process.exit(1);
-    }
+    await closeDatabaseAndExit(closeError ? 1 : 0, forceExitTimer);
   });
 };
 
@@ -42,13 +51,18 @@ const startServer = async () => {
   try {
     await connectDB();
 
+    server.on('error', (error) => {
+      console.error('[Server] HTTP server error:', error.message);
+      process.exit(1);
+    });
+
     server.listen(env.port, () => {
       console.log(
         `[Server] Krikbuzz Live API listening on http://localhost:${env.port} (${env.nodeEnv})`
       );
     });
   } catch (error) {
-    console.error('[Server] Startup aborted:', error.message);
+    console.error('[Server] Startup aborted:', error.message.replace(/mongodb(?:\+srv)?:\/\/\S+/gi, '[REDACTED_MONGODB_URI]'));
     process.exit(1);
   }
 };
