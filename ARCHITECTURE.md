@@ -1,12 +1,17 @@
 # Architecture — Krikbuzz Live
 
-This document describes the **currently implemented foundation (Tasks 1–3)** and the **planned architecture** for upcoming milestones. Features marked as *Planned* are not implemented yet.
+This document describes the **currently implemented foundation (Tasks 1–4)** and the **planned architecture** for upcoming milestones. Features marked as *Planned* are not implemented yet.
 
-## 1. Current Implemented Architecture (Tasks 1–3)
+## 1. Current Implemented Architecture (Tasks 1–4)
 
 At this stage, Krikbuzz Live consists of a single monorepo with two npm workspaces (`client` and `server`):
 
-- **Client (`client/`):** A React 19 + Vite single-page app styled with Tailwind CSS v4. It renders a minimal landing page that calls `GET /api/health` via the native Fetch API to display live backend connectivity. In development, Vite proxies `/api` and `/ws` requests to `http://localhost:5000` (with WebSocket upgrade support pre-configured for `/ws`).
+- **Client (`client/`):** A mobile-first React 19 + Vite single-page app styled with Tailwind CSS v4 using explicit design tokens (`#080F1A` canvas, `#111C2B` surface, `#10B981` emerald accent, `#F8FAFC` primary text, `#94A3B8` secondary text).
+  - Routes: `/` (public `LandingPage`), `/login` (`GuestRoute` → `LoginPage`), `/signup` (`GuestRoute` → `SignupPage`).
+  - Shared reusable components: `Logo` (inline cricket stumps SVG), responsive `Navbar`, accessible `FormInput` (labels, autocomplete, password visibility toggle, inline `role="alert"` errors), and `GuestRoute`.
+  - `services/api.js` wraps native Fetch against relative `/api` paths, attaches `Authorization: Bearer <token>` when provided, distinguishes network errors from HTTP errors, and preserves `fetchHealthStatus()`.
+  - `AuthContext` + `useAuth` store only the JWT token in `sessionStorage`, verify it on startup via `GET /api/auth/me`, clear tokens on `401`, preserve tokens with a retry banner on temporary network/server errors, and avoid guest UI flashing while restoring.
+  - Vite proxies `/api` and `/ws` requests to `http://localhost:5000` (with WebSocket upgrade support pre-configured for `/ws`).
 - **Server (`server/`):** An Express.js application wrapped inside Node's native `http.createServer(app)` so a `ws` WebSocket server can be attached later without restructuring.
   - `server/src/app.js` exports the configured Express app without listening on a port, enabling fast, isolated Supertest integration tests.
   - `server/src/server.js` loads environment config, invokes the reusable Mongoose connection helper (`connectDB`), binds the HTTP server, and handles graceful shutdown on `SIGINT`/`SIGTERM`.
@@ -104,5 +109,5 @@ flowchart TD
 
 ## 4. Feature Boundary Summary
 
-- **Implemented now:** Project structure, root scripts, env templates, Express HTTP server, `GET /api/health` (`{"status":"ok"}`), reusable MongoDB Atlas connection (`krikbuzz_live`) verified via ping with lifecycle events and production enforcement, backend authentication (`signup`, `login`, `me`) with bcrypt + HS256 JWT, `fan`/`admin` RBAC middleware, CLI admin creation script, error/404 handling, graceful `SIGINT`/`SIGTERM` shutdown, minimal React landing page with live health check, Vite `/api` and `/ws` proxy, Vitest 5/Supertest tests (including isolated `mongodb-memory-server` auth tests), production build & static serving.
-- **Not yet implemented:** Frontend authentication UI, cricket match schemas/models, cricket simulator, WebSocket server, replay/recovery, predictions, leaderboard, fan chat, Groq AI commentary, Ask the Match, Redis Pub/Sub.
+- **Implemented now:** Project structure, root scripts, env templates, Express HTTP server, `GET /api/health` (`{"status":"ok"}`), reusable MongoDB Atlas connection (`krikbuzz_live`) verified via ping with lifecycle events and production enforcement, backend authentication (`signup`, `login`, `me`) with bcrypt + HS256 JWT, `fan`/`admin` RBAC middleware, CLI admin creation script, frontend design system, responsive `Navbar`, `/`, `/login`, and `/signup` pages, `AuthContext`/`useAuth` with `sessionStorage` session restoration, error/404 handling, graceful `SIGINT`/`SIGTERM` shutdown, Vite `/api` and `/ws` proxy, Vitest 5/Supertest tests (including isolated `mongodb-memory-server` auth tests), production build & static serving.
+- **Not yet implemented:** Live cricket match dashboard, cricket match schemas/models, cricket simulator, WebSocket server, replay/recovery, predictions, leaderboard, fan chat, Groq AI commentary, Ask the Match, Redis Pub/Sub.

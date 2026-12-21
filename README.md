@@ -6,8 +6,8 @@ The planned full application features a live scoreboard, ball-by-ball feed, auto
 
 ## Tech Stack
 
-### Currently Implemented (Tasks 1–3)
-- **Frontend:** React 19, Vite, JavaScript (ES Modules), Tailwind CSS v4, Lucide React, React Router, Native Fetch API
+### Currently Implemented (Tasks 1–4)
+- **Frontend:** React 19, Vite, JavaScript (ES Modules), Tailwind CSS v4, Lucide React, React Router, Native Fetch API, `AuthContext`/`useAuth`, design system (`#080F1A`, `#111C2B`, `#10B981`, `#F8FAFC`, `#94A3B8`)
 - **Backend:** Node.js, Express.js (ES Modules), Node `http.createServer`, Mongoose 9, MongoDB Node.js Driver 7, bcrypt, jsonwebtoken, dotenv, CORS, Helmet, nodemon
 - **Database:** MongoDB Atlas (`krikbuzz_live` database verified via ping)
 - **Testing:** Vitest 5, Supertest, `mongodb-memory-server` (isolated auth integration tests)
@@ -140,7 +140,7 @@ Run all commands from the repository root:
 | Express HTTP server with `GET /api/health` | Implemented |
 | Reusable MongoDB Atlas connection (`krikbuzz_live`) with ping & lifecycle events | Implemented & verified |
 | Centralized error handling, API 404, graceful shutdown | Implemented |
-| Minimal React + Vite + Tailwind landing page with live health check | Implemented |
+| Frontend authentication (`/` landing, `/login`, `/signup`, `AuthContext`, `Navbar`, design system) | Implemented & verified |
 | Vite proxy for `/api` and `/ws` | Implemented |
 | Vitest + Supertest health endpoint test | Implemented |
 | Production build & single-origin Express static serving | Implemented |
@@ -162,3 +162,4 @@ Run all commands from the repository root:
 | 2026-12-21 | Security Audit & Upgrades | Investigated `npm audit` findings and, after approval, upgraded `mongoose` (`^9.13.6`) and `vitest` (`^5.1.2`) without `--force`. | Verified `npm audit --omit=dev` shows 0 vulnerabilities; `npm test`, `npm run build`, and servers passed. |
 | 2026-12-21 | Task 2: MongoDB Atlas Integration | Hardened `server/src/config/db.js` (explicit `krikbuzz_live` database name, reuse check, lifecycle listeners, sanitized error logs, ping check, required in production) and graceful shutdown handling in `server/src/server.js`. | Verified live Atlas connection, ping (`{"ok":true,"dbName":"krikbuzz_live"}`), 0 dummy collections created, production missing-URI failure, dev fallback warning, `SIGTERM` graceful shutdown, `npm test`, and `npm run build`. |
 | 2026-12-21 | Task 3: Backend Authentication & RBAC | Implemented `User` model, input validation, HS256 JWT helpers, `authenticate`/`requireRole` middleware, auth controller/routes (`signup`, `login`, `me`), duplicate-key/validation error handling, `createAdmin.js` CLI script, and isolated `mongodb-memory-server` test suite. | Verified via Vitest + Supertest auth/RBAC tests, health tests, `npm run build`, `npm audit --omit=dev`, and Atlas startup check (no admin created automatically and real Atlas untouched by tests). |
+| 2026-12-21 | Task 4: Frontend Authentication & Design System | Implemented the dark sports design system, original inline SVG cricket logo, responsive `Navbar`, `FormInput`, `GuestRoute`, extended Fetch `api.js`, `AuthContext`/`useAuth` (`sessionStorage` token with 401 vs network error separation), and `/`, `/login`, `/signup` pages. | Verified via `npm run build`, existing backend `npm test` suite, mocked API/validation checks, and headless browser E2E checks across `360px`, `768px`, and `1440px` viewports (no Atlas accounts created). |
