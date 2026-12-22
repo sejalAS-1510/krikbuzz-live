@@ -308,10 +308,14 @@ export const applyDelivery = (currentState, rawDelivery) => {
   const isInningsComplete = isAllOut || isOversExhausted || isTargetReached;
   const isMatchComplete = deliveryInningsNumber === 2 && isInningsComplete;
 
+  // Always keep remaining legal balls in sync for both innings (0 once completed)
+  innings.remainingLegalBalls = isInningsComplete
+    ? 0
+    : Math.max(0, maxLegalBalls - innings.legalBalls);
+
   // Update chase tracking fields for innings 2
   if (deliveryInningsNumber === 2 && nextState.target !== null) {
     innings.remainingRuns = Math.max(0, nextState.target - innings.totalRuns);
-    innings.remainingLegalBalls = Math.max(0, maxLegalBalls - innings.legalBalls);
     innings.requiredRunRate = isInningsComplete
       ? 0
       : calculateRequiredRunRate(innings.remainingRuns, innings.remainingLegalBalls, ballsPerOver);

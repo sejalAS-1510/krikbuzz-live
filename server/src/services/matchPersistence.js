@@ -15,6 +15,7 @@ import {
   applyDelivery,
   createInitialMatchState,
 } from './cricket/index.js';
+import { assertLeaseHeldInSession } from './simulatorLease.js';
 
 export {
   archiveCompletedCycle,
@@ -101,8 +102,9 @@ export const getCurrentMatch = async (matchId = DEMO_MATCH_ID) => {
  * Note: Distributed simulator ownership across multiple Node.js instances will
  * require separate leader-election/lease coordination in a future task.
  */
-export const persistDelivery = async (matchId, outcome) => {
+export const persistDelivery = async (matchId, outcome, options = {}) => {
   const normalizedId = normalizeMatchId(matchId);
+  const { lease = null } = options || {};
   const session = await mongoose.startSession();
   let committedResult = null;
 
@@ -110,6 +112,14 @@ export const persistDelivery = async (matchId, outcome) => {
     await session.withTransaction(
       async () => {
         committedResult = null;
+
+        // Fencing guard: stale simulator owners cannot commit after losing ownership
+        if (lease) {
+          const leaseStillValid = await assertLeaseHeldInSession(lease, session);
+          if (!leaseStillValid) {
+            throw new AppError('Simulator ownership lease lost; delivery aborted.', 409);
+          }
+        }
 
         const matchDoc = await Match.findOne({ matchId: normalizedId }).session(session);
         if (!matchDoc) {

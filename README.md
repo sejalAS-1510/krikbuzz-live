@@ -75,6 +75,8 @@ MONGODB_URI=
 JWT_SECRET=
 JWT_EXPIRES_IN=7d
 CLIENT_URL=http://localhost:5173
+SIMULATOR_ENABLED=true
+SIMULATOR_INTERVAL_MS=2500
 GROQ_API_KEY=
 REDIS_URL=
 
@@ -231,6 +233,26 @@ The persistence layer stores live match state and every delivery atomically usin
     - Rich unique LLM-like commentary (`~111.1` chars): `5,533 B` avg (`3.91 ms` / `1.18 ms`) → **`106.2 MiB`** total (`103.3 MiB` data + `2.9 MiB` indexes).
     - Well below the **300 MB** ball-history target and **Atlas M0's 512 MB** total quota. No TTL indexes or automatic deletion are configured.
 
+## Continuous Simulator & Match REST APIs
+
+The backend runs a drift-aware continuous `demo` match simulator (`server/src/services/matchSimulator.js`) coordinated via a MongoDB-backed ownership lease (`SimulatorLease` / `simulatorLease.js`, using monotonic `fencingToken` checks inside delivery transactions so stale instances cannot write after losing ownership):
+
+- **Environment variables (`server/.env.example`):**
+  - `SIMULATOR_ENABLED=true` (set to `false` locally if you do not want a local dev server competing for the same Atlas database)
+  - `SIMULATOR_INTERVAL_MS=2500` (production validation requires `250 <= SIMULATOR_INTERVAL_MS <= 3000`)
+- **Delivery generator (`server/src/services/deliveryGenerator.js`):** Configurable weighted outcomes (`dot`, `1`, `2`, `3`, `4`, `6`, `wicket`, `wide`, `no_ball`) with injectable `rng`, free-hit safety, and valid fielding players.
+- **Lifecycle:** Does **not** start timers when importing `app.js` in tests. Automatically initializes/resumes `demo` in `server.js`, runs one delivery every `2500ms` via `persistDelivery()`, starts a new cycle immediately upon completion (`startNextCycle({ autoArchive: false })` + non-blocking background `archiveEligibleCycles()`), emits post-commit `'delivery'` / `'cycleStarted'` events for future WebSocket/AI hooks, and releases its lease during graceful shutdown.
+
+### Match Endpoints
+
+| Endpoint | Auth | Description |
+| --- | --- | --- |
+| `GET /api/health` | Public | Returns exact JSON `{"status":"ok"}`. |
+| `GET /api/matches` | Public | Lists available matches (including `demo`) with scoreboard summary, teams, innings, batters, bowler, `cycleId`, and `lastSeq`. |
+| `GET /api/matches/:id` | Public | Point-in-time snapshot of authoritative match state and current-cycle deliveries (`recentBalls`) at the same `lastSeq` boundary. |
+| `GET /api/matches/:id/balls?since=<seq>` | Public | Returns `{"balls":[...]}` strictly ascending for `seq > since` across hot + archived storage (defaults `since=0`; streams in batches with backpressure and disconnect handling; `400` on invalid `since`, `404` on unknown match, `{"balls":[]}` when caught up). |
+| `POST /api/matches/:id/simulate` | Admin JWT | Triggers one valid next delivery through the same serialized transactional pipeline (ignores arbitrary body tampering). `401` unauthenticated, `403` fan, `404` unknown match. |
+
 ## Feature Status
 
 | Feature | Status |
@@ -248,6 +270,7 @@ The persistence layer stores live match state and every delivery atomically usin
 | Deterministic cricket scoring engine (`server/src/services/cricket/`) | Implemented & tested |
 | Persistent `Match` & `Ball` models + atomic transaction persistence (`matchPersistence.js`) | Implemented & tested |
 | Lossless `BallArchive` gzip compression, snapshot replay & batched iterator (`ballArchive.js`) | Implemented & tested |
+| Continuous match simulator, lease ownership & match REST APIs (`/api/matches/*`) | Implemented & tested |
 | Live Match Centre dashboard UI (`client/src/pages/MatchCentrePage.jsx`, components, dev-only mock fixtures) | Implemented & verified |
 | Live scoreboard & ball-by-ball feed (REST/WebSocket wired) | Not started |
 | Automated cricket simulator | Not started |
@@ -273,3 +296,5 @@ The persistence layer stores live match state and every delivery atomically usin
 | 2026-12-22 | Task 8: Frontend Match Centre Dashboard UI | Replaced the temporary landing page with the responsive Krikbuzz Live Match Centre (`MatchCentrePage`, upgraded `layout/Navbar` with profile dropdown, `MatchScoreboard`, `CurrentOver`, `MatchTabs`, `BattingTable`, `BowlingTable`, `Scorecard`, `CommentaryFeed`, `PredictionCard`, `Leaderboard`, `AskMatch`, `FanChat`, `LoadingSkeleton`, `EmptyState`, `ErrorState`). Generated mathematically consistent dev-only fixtures in `client/src/mocks/matchData.js` from the real scoring engine and gated them behind `import.meta.env.DEV` so production builds exclude mock scores. Updated `README.md` and `ARCHITECTURE.md`. | Verified via `npm test` (4 files, 43 tests passed), `npm run build` (`11.14s`, 0 mock strings in `client/dist/assets/*.js`), and headless Chrome checks across `360px`, `390px`, `768px`, and `1440px` (0 horizontal overflow, 0 duplicate IDs, 0 console/page errors, working tabs/filters/Ask AI/fixtures/auth dropdown/guest & authenticated states/auth routes/production empty shell). |
 | 2026-12-22 | Task 8.1: Match Centre UI Refinements | Added desktop-only bounded scrolling (`lg:max-h-[540px]`) with pinned filters on `CommentaryFeed`, added `StickyScoreBar` (shown via `IntersectionObserver` flush below the `61px` navbar with zero layout jump), added compact `ActivePlayersBar` (striker with bat icon, non-striker, current bowler, empty/completed states), and improved `CRR`/`Target`/`RRR`/`Need` pill visibility and secondary text contrast (`#A3B1C6` / `#CBD5E1`). | Verified via `npm test` (4 files, 43 tests passed), `npm run build` (`10.54s`, 0 mock strings in `client/dist/assets/*.js`), and headless Chrome across `360px`, `390px`, `768px`, `1440px` (`navBottom=stickyTop=61`, sticky hidden at top/visible on scroll, desktop feed scrolling with pinned filters, mobile `overflow-y: visible`, all fixtures, keyboard focus, authenticated prediction selection/locking/exact/near states, 0 console/page errors). |
 | 2026-12-22 | Task 8.3: Lossless Ball-History Archive Optimisation | Implemented `BallArchive` model (`gzip-json-v1`), async `node:zlib` compression/verification service (`server/src/services/ballArchive.js`), bounded atomic archival keeping current + previous cycles hot, snapshot-isolated `getBallsSince()`, memory-efficient `iterateBallsSince()` async generator, and hot-or-archive `attachBallCommentary()`. Added `MongoMemoryReplSet` tests in `server/tests/ballArchive.test.js`. Fixed two real MongoDB Driver 7 / Mongoose 9 catches (sequential reads inside replica-set transactions and BSON `Binary` payload validation). | Verified via `npm test` (5 files, 52 tests passed — 20 scoring engine, 10 persistence, 9 archive/replay/recovery, 2 health, 11 auth/RBAC), `npm run build` (`10.16s`), `npm audit --omit=dev` (0 vulnerabilities), and 10-cycle compression benchmark (`56.5–106.2 MiB` projected 41-day total). |
+| 2026-12-22 | Task 9: Continuous Match Simulator & Match REST APIs | Added validated `SIMULATOR_ENABLED` / `SIMULATOR_INTERVAL_MS` config, `SimulatorLease` model & fencing-token lease service (`simulatorLease.js`), weighted RNG-injectable `deliveryGenerator.js`, drift-aware `MatchSimulator` (`matchSimulator.js`) with non-blocking background archival and post-commit events, `matchSerializers.js`, `matchController.js`, `matchRoutes.js` (`GET /api/matches`, `GET /api/matches/:id`, streaming `GET /api/matches/:id/balls?since=<seq>`, admin-only `POST /api/matches/:id/simulate`), graceful server integration, and `simulatorAndMatchApi.test.js`. Fixed Node 24 disconnect detection (`res.on('close')` with `!res.writableEnded`). | Verified via `npm test` (6 files, 60 tests passed — 20 scoring engine, 10 persistence, 9 archive, 8 simulator/API, 2 health, 11 auth/RBAC), 30s live `MongoMemoryReplSet` check (`13` contiguous balls, min `2474ms` / avg `2499ms` / max `2524ms`, `0` intervals > 3s), `npm run build` (`7.43s`), and `npm audit --omit=dev` (0 vulnerabilities). |
+| 2026-12-22 | Task 9.1: Remaining Legal Balls Bug Fix | Fixed `remainingLegalBalls` in `scoringEngine.js` so it updates for both innings (`0` once completed via overs exhausted, all-out, or early chase; never negative) instead of only during innings 2. Updated stale `remainingLegalBalls` values in `client/src/mocks/matchData.js` and added deterministic regression tests in `scoringEngine.test.js` and `simulatorAndMatchApi.test.js`. | Verified via `npm test` (6 files, 61 tests passed), `npm run build` (`10.33s`), and `MongoMemoryReplSet` API checks (`10` legal → `20` remaining, `11` legal → `19` remaining). |

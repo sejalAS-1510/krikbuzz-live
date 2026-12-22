@@ -654,5 +654,71 @@ describe('Cricket Scoring Engine — Innings Transitions & Match Results', () =>
     // First innings stats remain preserved after match completion
     expect(state.completedInnings[0].runRate).toBe(14);
     expect(state.completedInnings[0].bowlingStats['del-08'].economyRate).toBe(14);
+    expect(state.completedInnings[0].remainingLegalBalls).toBe(0);
+    expect(state.completedInnings[1].remainingLegalBalls).toBe(0);
+  });
+
+  it('tracks remainingLegalBalls accurately across both innings, illegal deliveries, completion, and early chase', () => {
+    // 0 legal balls -> 30 remaining
+    let state = createInitialMatchState();
+    expect(state.currentInnings.remainingLegalBalls).toBe(30);
+
+    // 10 legal balls + 2 illegal deliveries -> 20 remaining
+    ({ state } = applySequence(state, [
+      { type: 'runs', runs: 1 },
+      { type: 'wide' },
+      { type: 'runs', runs: 4 },
+      { type: 'no_ball', batRuns: 0 },
+      { type: 'dot' },
+      { type: 'runs', runs: 2 },
+      { type: 'dot' },
+      { type: 'runs', runs: 1 },
+      { type: 'runs', runs: 4 },
+      { type: 'dot' },
+      { type: 'runs', runs: 1 },
+      { type: 'runs', runs: 2 },
+    ]));
+    expect(state.currentInnings.legalBalls).toBe(10);
+    expect(state.currentInnings.totalDeliveries).toBe(12);
+    expect(state.currentInnings.remainingLegalBalls).toBe(20);
+
+    // 11th legal ball -> 19 remaining
+    ({ state } = applyDelivery(state, { type: 'dot' }));
+    expect(state.currentInnings.legalBalls).toBe(11);
+    expect(state.currentInnings.remainingLegalBalls).toBe(19);
+
+    // Illegal deliveries must NOT reduce remainingLegalBalls
+    ({ state } = applyDelivery(state, { type: 'wide' }));
+    ({ state } = applyDelivery(state, { type: 'no_ball', batRuns: 1 }));
+    expect(state.currentInnings.legalBalls).toBe(11);
+    expect(state.currentInnings.remainingLegalBalls).toBe(19);
+
+    // Advance to 29 legal balls -> 1 remaining
+    ({ state } = applySequence(state, Array.from({ length: 18 }, () => ({ type: 'dot' }))));
+    expect(state.currentInnings.legalBalls).toBe(29);
+    expect(state.currentInnings.remainingLegalBalls).toBe(1);
+
+    // 30th legal ball completes innings 1 -> completed innings has 0 remaining, fresh innings 2 resets to 30
+    ({ state } = applyDelivery(state, { type: 'dot' }));
+    expect(state.completedInnings[0].legalBalls).toBe(30);
+    expect(state.completedInnings[0].remainingLegalBalls).toBe(0);
+    expect(state.currentInningsNumber).toBe(2);
+    expect(state.currentInnings.legalBalls).toBe(0);
+    expect(state.currentInnings.remainingLegalBalls).toBe(30);
+
+    // All-out innings also sets remainingLegalBalls to 0
+    const allOut = applySequence(
+      createInitialMatchState(),
+      Array.from({ length: 10 }, () => ({ type: 'wicket', dismissalType: 'bowled' }))
+    ).state;
+    expect(allOut.completedInnings[0].legalBalls).toBe(10);
+    expect(allOut.completedInnings[0].remainingLegalBalls).toBe(0);
+    expect(allOut.currentInnings.remainingLegalBalls).toBe(30);
+
+    // Early chase reaching target sets remainingLegalBalls to 0 on completed innings 2
+    const earlyChase = applyDelivery(allOut, { type: 'runs', runs: 1 }).state;
+    expect(earlyChase.status).toBe('completed');
+    expect(earlyChase.currentInnings.legalBalls).toBe(1);
+    expect(earlyChase.currentInnings.remainingLegalBalls).toBe(0);
   });
 });

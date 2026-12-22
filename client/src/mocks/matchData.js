@@ -199,7 +199,7 @@ export const MOCK_FIXTURES = {
           },
           "target": null,
           "remainingRuns": null,
-          "remainingLegalBalls": 30,
+          "remainingLegalBalls": 12,
           "requiredRunRate": 0,
           "battingStats": {
             "mum-01": {
@@ -1693,7 +1693,7 @@ export const MOCK_FIXTURES = {
             },
             "target": null,
             "remainingRuns": null,
-            "remainingLegalBalls": 30,
+            "remainingLegalBalls": 0,
             "requiredRunRate": 0,
             "battingStats": {
               "mum-01": {
@@ -3938,7 +3938,7 @@ export const MOCK_FIXTURES = {
           },
           "target": 58,
           "remainingRuns": 0,
-          "remainingLegalBalls": 2,
+          "remainingLegalBalls": 0,
           "requiredRunRate": 0,
           "battingStats": {
             "del-01": {
@@ -4301,7 +4301,7 @@ export const MOCK_FIXTURES = {
             },
             "target": null,
             "remainingRuns": null,
-            "remainingLegalBalls": 30,
+            "remainingLegalBalls": 0,
             "requiredRunRate": 0,
             "battingStats": {
               "mum-01": {
@@ -4637,7 +4637,7 @@ export const MOCK_FIXTURES = {
             },
             "target": 58,
             "remainingRuns": 0,
-            "remainingLegalBalls": 2,
+            "remainingLegalBalls": 0,
             "requiredRunRate": 0,
             "battingStats": {
               "del-01": {
