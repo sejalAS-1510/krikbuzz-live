@@ -59,6 +59,16 @@ A root-level multi-stage `Dockerfile` (paired with `.dockerignore`) packages the
 - **Stage 2 (`production`, `node:24-bookworm-slim`):** Copies the same workspace manifests and lockfile, runs `npm ci --omit=dev`, verifies `bcrypt` and `cross-env`, copies `server/src` and built `client/dist` owned by `node:node`, switches to the non-root `node` user, sets `NODE_ENV=production` and default `PORT=8080`, exposes port `8080`, and runs `npm start`.
 - **Secret isolation:** `.dockerignore` excludes `.env`, `.env.*`, `node_modules`, `.git`, build outputs, logs, IDE settings, `.deployinn.json`, and temp files so no credentials enter the image. Runtime secrets (`MONGODB_URI`, `JWT_SECRET`, `CLIENT_URL`, optional custom `PORT`) are injected when starting the container.
 
+### Cricket Scoring Engine (`server/src/services/cricket/`)
+
+The deterministic scoring engine is completely decoupled from Express, MongoDB, WebSockets, timers, AI, and randomness:
+
+- `constants.js`: Supported delivery types (`dot`, `runs`, `wicket`, `wide`, `no_ball`), dismissal types (`bowled`, `caught`), and match/innings statuses.
+- `matchConfig.js`: Centralized default `T5` configuration (`matchId: 'demo'`, 5 overs/innings, 6 legal balls/over, 2 innings, 11 players/team, max 10 wickets), fictional rosters for **Mumbai Mavericks (`MUM`)** and **Delhi Strikers (`DEL`)** with stable IDs and 5-bowler rotations, plus `resolveMatchConfig()`.
+- `calculations.js`: Integer-ball `formatOvers()`, `calculateRunRate()`, `calculateRequiredRunRate()`, `calculateStrikeRate()`, `calculateEconomyRate()`, and `getNextBowlerId()` (prevents consecutive overs by the same bowler).
+- `validators.js`: Rejects invalid, contradictory, or rule-violating delivery payloads (including dismissals on a no-ball or free hit).
+- `scoringEngine.js`: Pure, non-mutating `createInitialMatchState()`, `applyDelivery()`, and `getMatchResult()` using `structuredClone`. Preserves pre-transition delivery identities (`inningsNumber`, `overNumber`, `batterId`, `bowlerId`), exposes `completedOverRuns` (including extras) before resetting current-over state, omits global sequence numbers (reserved for DB/simulator persistence), and bounds match state to `currentOverDeliveries` + `lastCompletedOver` (no unbounded history array).
+
 ## 2. Planned Full-System Architecture (Future Tasks)
 
 The target architecture below illustrates how upcoming modules will integrate cleanly into the existing structure:
@@ -117,5 +127,5 @@ flowchart TD
 
 ## 4. Feature Boundary Summary
 
-- **Implemented now:** Project structure, root scripts, env templates, Express HTTP server, `GET /api/health` (`{"status":"ok"}`), reusable MongoDB Atlas connection (`krikbuzz_live`) verified via ping with lifecycle events and production enforcement, backend authentication (`signup`, `login`, `me`) with bcrypt + HS256 JWT, `fan`/`admin` RBAC middleware, CLI admin creation script, frontend design system, responsive `Navbar`, `/`, `/login`, and `/signup` pages, `AuthContext`/`useAuth` with `sessionStorage` session restoration, error/404 handling, graceful `SIGINT`/`SIGTERM` shutdown, Vite `/api` and `/ws` proxy, Vitest 5/Supertest tests (including isolated `mongodb-memory-server` auth tests), production build & static serving.
-- **Not yet implemented:** Live cricket match dashboard, cricket match schemas/models, cricket simulator, WebSocket server, replay/recovery, predictions, leaderboard, fan chat, Groq AI commentary, Ask the Match, Redis Pub/Sub.
+- **Implemented now:** Project structure, root scripts, env templates, Express HTTP server, `GET /api/health` (`{"status":"ok"}`), reusable MongoDB Atlas connection (`krikbuzz_live`) verified via ping with lifecycle events and production enforcement, backend authentication (`signup`, `login`, `me`) with bcrypt + HS256 JWT, `fan`/`admin` RBAC middleware, CLI admin creation script, frontend design system, responsive `Navbar`, `/`, `/login`, and `/signup` pages, `AuthContext`/`useAuth` with `sessionStorage` session restoration, error/404 handling, graceful `SIGINT`/`SIGTERM` shutdown, Vite `/api` and `/ws` proxy, production multi-stage Docker build, deterministic pure cricket scoring engine (`server/src/services/cricket/`), and Vitest 5/Supertest tests.
+- **Not yet implemented:** Live cricket match dashboard, cricket match schemas/models, REST match endpoints, automated cricket simulator, WebSocket server, replay/recovery, predictions, leaderboard, fan chat, Groq AI commentary, Ask the Match, Redis Pub/Sub.

@@ -183,6 +183,24 @@ The repository includes a multi-stage [Dockerfile](Dockerfile) (`node:24-bookwor
    ```
    To test with a custom port, update both `-e PORT=<port>` and `-p <port>:<port>`.
 
+## Cricket Scoring Engine (Deterministic, Pure JS)
+
+Located under `server/src/services/cricket/`, the scoring engine is independent of Express, MongoDB, WebSockets, timers, AI, and randomness:
+
+- **Default match configuration (`matchConfig.js`):** `matchId: 'demo'`, `format: 'T5'`, `5` overs/innings, `6` legal balls/over, `2` innings, `11` players/team, max `10` wickets. Teams: **Mumbai Mavericks (`MUM`)** and **Delhi Strikers (`DEL`)** with stable player IDs (`mum-01`..`mum-11`, `del-01`..`del-11`) and 5-bowler rotations (no consecutive overs by the same bowler).
+- **Public API (`index.js`):** `createInitialMatchState()`, `applyDelivery()`, `formatOvers()`, `calculateRunRate()`, `calculateRequiredRunRate()`, `calculateStrikeRate()`, `calculateEconomyRate()`, `getMatchResult()`, `DEFAULT_MATCH_CONFIG`, `TEAMS`, `resolveMatchConfig()`, and rule constants.
+- **Supported delivery outcomes:** `dot`, `runs` (`1`, `2`, `3`, `4`, `6`), `wicket` (`bowled` or `caught`, optional `fielderId`), `wide`, and `no_ball` (`batRuns` in `0, 1, 2, 3, 4, 6`).
+- **Rule simplifications & assumptions:**
+  - Single wide adds `1` extra run, does not count as a legal ball or batter ball faced, and does not rotate strike.
+  - No-ball adds `1` extra run plus optional bat runs (credited only to the batter), does not count as a legal ball, increments batter balls faced, rotates strike on odd bat runs, and grants a free hit for the next valid delivery.
+  - Free hit persists across subsequent illegal deliveries (`wide`, `no_ball`) and clears after a legal delivery; `bowled` and `caught` dismissals are rejected on both no-balls and free hits.
+  - Zero-run legal deliveries must use `type: 'dot'` (`{ type: 'runs', runs: 0 }` is rejected). Byes, leg-byes, run-outs, stumpings, hit-wicket, and overthrows are intentionally out of scope for this simulator subset.
+  - Overs are stored internally strictly as integer `legalBalls` and formatted via `formatOvers()` (e.g. `5` → `'0.5'`, `6` → `'1.0'`).
+  - Run rate (`(totalRuns * 6) / legalBalls`), required run rate (`(remainingRuns * 6) / remainingLegalBalls`), strike rate, and economy rate safely return `0` on zero denominators or completed matches (never `NaN`/`Infinity`).
+  - Strike rotates on odd completed runs and at the end of each completed over (both apply on the final ball of an over).
+  - Global sequence numbers are intentionally omitted here and will be assigned during persistence/simulation. Match state keeps only bounded `currentOverDeliveries` and `lastCompletedOver` (no unbounded full-match delivery history).
+  - Automatic match restart is not implemented yet; deliveries after match completion are rejected.
+
 ## Feature Status
 
 | Feature | Status |
@@ -197,6 +215,7 @@ The repository includes a multi-stage [Dockerfile](Dockerfile) (`node:24-bookwor
 | Production build & single-origin Express static serving | Implemented |
 | JWT & bcrypt authentication (`signup`, `login`, `me`) | Implemented & tested |
 | Role-based authorization middleware (`fan`, `admin`) & admin CLI script | Implemented & tested |
+| Deterministic cricket scoring engine (`server/src/services/cricket/`) | Implemented & tested |
 | Live scoreboard & ball-by-ball feed | Not started |
 | Automated cricket simulator | Not started |
 | WebSocket server (`ws`) & missed-delivery recovery | Not started |
@@ -216,3 +235,4 @@ The repository includes a multi-stage [Dockerfile](Dockerfile) (`node:24-bookwor
 | 2026-12-21 | Task 4: Frontend Authentication & Design System | Implemented the dark sports design system, original inline SVG cricket logo, responsive `Navbar`, `FormInput`, `GuestRoute`, extended Fetch `api.js`, `AuthContext`/`useAuth` (`sessionStorage` token with 401 vs network error separation), and `/`, `/login`, `/signup` pages. | Verified via `npm run build`, existing backend `npm test` suite, mocked API/validation checks, and headless browser E2E checks across `360px`, `768px`, and `1440px` viewports (no Atlas accounts created). |
 | 2026-12-21 | Task 5: Production Deployment Readiness | Moved `cross-env` from root `devDependencies` to `dependencies`, added `validateProductionEnv()` enforcing `MONGODB_URI` and `JWT_SECRET` before connecting/listening in production, bound the HTTP server to `0.0.0.0` in production while preserving dev binding, ignored `.deployinn.json` in `.gitignore`, and documented generic production build/startup steps in `README.md`. | Verified via `npm test`, `npm run build`, `npm audit --omit=dev`, production startup checks (`/api/health`, `/`, `/login`, `/signup`, custom `PORT`, CORS headers, bundle URL check), and missing-secret startup abort checks. |
 | 2026-12-21 | Task 5.1: Docker Deployment Compatibility | Added a root multi-stage `Dockerfile` (`node:24-bookworm-slim`) and `.dockerignore` that copy all workspace manifests (`package.json`, `package-lock.json`, `client/package.json`, `server/package.json`) before `npm ci`, skip `mongodb-memory-server` postinstall downloads, run `npm ci --omit=dev` in the final stage, verify `bcrypt`/`cross-env`/`client/dist/index.html`, run as non-root `node` user, and exclude all `.env*` files. Updated `README.md` and `ARCHITECTURE.md`. | Verified via `docker build --progress=plain -t krikbuzz-live-test .` (`445MB`, Node `v24.24.0`, non-root `node` `1000:1000`, `client/dist/index.html` present, 0 `.env*` files, `bcrypt` hash/compare ok, `cross-env`/`express`/`mongoose` present, `mongodb-memory-server`/`vite` excluded, dynamic `PORT=9123`, missing-secret abort), `npm test` (13/13), `npm run build`, and `npm audit --omit=dev` (0 vulnerabilities). |
+| 2026-12-22 | Task 6: Cricket Scoring Engine | Implemented the pure, deterministic, non-mutating T5 cricket scoring engine under `server/src/services/cricket/` (`constants.js`, `matchConfig.js`, `calculations.js`, `validators.js`, `scoringEngine.js`, `index.js`) with Mumbai Mavericks (`MUM`) and Delhi Strikers (`DEL`) squads, 5-bowler rotations, full delivery/free-hit/wicket/over/innings/result rules, preserved transition metadata, and bounded over state. Added Vitest unit tests in `server/tests/scoringEngine.test.js` and updated `README.md` and `ARCHITECTURE.md`. | Verified via `npm test` (3 files, 32 tests passed — 19 scoring engine, 2 health, 11 auth/RBAC) and `npm run build`. |
