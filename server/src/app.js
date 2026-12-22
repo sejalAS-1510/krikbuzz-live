@@ -17,7 +17,16 @@ const clientDistPath = path.resolve(__dirname, '../../client/dist');
 
 const app = express();
 
-app.use(helmet());
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+        'connect-src': ["'self'", 'ws:', 'wss:'],
+      },
+    },
+  })
+);
 app.use(
   cors({
     origin: env.clientUrl,

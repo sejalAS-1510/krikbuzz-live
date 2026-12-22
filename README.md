@@ -253,6 +253,43 @@ The backend runs a drift-aware continuous `demo` match simulator (`server/src/se
 | `GET /api/matches/:id/balls?since=<seq>` | Public | Returns `{"balls":[...]}` strictly ascending for `seq > since` across hot + archived storage (defaults `since=0`; streams in batches with backpressure and disconnect handling; `400` on invalid `since`, `404` on unknown match, `{"balls":[]}` when caught up). |
 | `POST /api/matches/:id/simulate` | Admin JWT | Triggers one valid next delivery through the same serialized transactional pipeline (ignores arbitrary body tampering). `401` unauthenticated, `403` fan, `404` unknown match. |
 
+## WebSocket Real-Time Stream (`/ws`)
+
+Native `ws` server attached directly to `http.createServer(app)` on the same port (`server/src/websocket/wsServer.js`, `server/src/websocket/messages.js`). Helmet CSP allows `connect-src 'self' ws: wss:`, and Vite proxies `/ws` in dev.
+
+- **Endpoint:** `/ws?matchId=demo&since=<seq>` (public, unauthenticated, allows clients without an `Origin` header; `since` defaults to `0`; invalid paths/unknown matches return `404`, malformed params return `400`).
+- **Canonical message contract** (identical for replay and live broadcasts; top-level `type` is always `"ball"` and never overwritten by `ball.type`):
+  ```json
+  {
+    "type": "ball",
+    "seq": 123,
+    "matchId": "demo",
+    "cycleId": 2,
+    "inningsNumber": 1,
+    "overNumber": 3,
+    "timestamp": "2026-12-22T07:37:00.000Z",
+    "ball": { "type": "runs", "batRuns": 4, "seq": 123, "...": "..." },
+    "scoreboard": { "runs": 38, "wickets": 2, "legalBalls": 22, "overs": "3.4", "runRate": 10.36 }
+  }
+  ```
+- **Race-free reconnect replay:** Registers the socket in the match room (`Map<matchId, Set>`) in `replaying` mode **before** capturing `Match.lastSeq`, streams persisted balls via `iterateBallsSince()` across archives + hot storage, buffers arriving live deliveries, drains and deduplicates overlapping sequences, backfills any detected gaps from MongoDB, and switches synchronously to `live` mode once the buffer is empty.
+- **Lifecycle & backpressure:** `25s` ping/pong heartbeat terminates dead sockets, empty rooms are pruned immediately, incoming payload capped at `16 KB`, per-client pending buffer capped at `500` events, and `ws.bufferedAmount > 1 MB` closes slow clients with retryable code `1013` (never silently dropping deliveries or blocking healthy clients). Graceful shutdown unsubscribes simulator listeners and closes clients with `1001`.
+- **Single-instance limitation:** Current room fan-out lives in memory on one Node.js process (`broadcastToMatch()` is exposed as the seam for future Redis Pub/Sub cross-instance fan-out, AI commentary, chat, leaderboard, and prediction events).
+
+### Local 50-Client Load Verification
+
+Run against an isolated in-memory replica set (never Atlas):
+
+```bash
+node server/src/scripts/verifyWebSocketLoad.js --local --clients 50 --deliveries 20 --interval 2500
+```
+
+Actual measured results (`2026-12-22`):
+- **Connected clients:** `50` · **Phase 1 messages:** `1,000 / 1,000` (`0` missing, `0` duplicates, `0` out-of-order)
+- **Live delivery latency (`1,350` samples, shared clock post-commit → client receipt):** min `0.27 ms` · avg `2.97 ms` · P95 `6.27 ms` · P99 `10.07 ms` · max `13.92 ms` (`0` exceeding `1,000 ms`)
+- **Reconnect replay (`10` clients, `5` missed + `3` live balls):** `10/10` (`100.0%`, `0` missing/duplicate/out-of-order; replay completion min `105.84 ms` / avg `119.22 ms` / max `126.13 ms`)
+- **Memory & cleanup:** RSS `97.7 MB` → `90.5 MB`, heapUsed `26.7 MB` → `31.1 MB`, remaining clients/rooms `0`
+
 ## Feature Status
 
 | Feature | Status |
@@ -271,6 +308,7 @@ The backend runs a drift-aware continuous `demo` match simulator (`server/src/se
 | Persistent `Match` & `Ball` models + atomic transaction persistence (`matchPersistence.js`) | Implemented & tested |
 | Lossless `BallArchive` gzip compression, snapshot replay & batched iterator (`ballArchive.js`) | Implemented & tested |
 | Continuous match simulator, lease ownership & match REST APIs (`/api/matches/*`) | Implemented & tested |
+| Native WebSocket server (`/ws`), race-free replay & 50-client load verification | Implemented & verified |
 | Live Match Centre dashboard UI (`client/src/pages/MatchCentrePage.jsx`, components, dev-only mock fixtures) | Implemented & verified |
 | Live scoreboard & ball-by-ball feed (REST/WebSocket wired) | Not started |
 | Automated cricket simulator | Not started |
@@ -298,3 +336,4 @@ The backend runs a drift-aware continuous `demo` match simulator (`server/src/se
 | 2026-12-22 | Task 8.3: Lossless Ball-History Archive Optimisation | Implemented `BallArchive` model (`gzip-json-v1`), async `node:zlib` compression/verification service (`server/src/services/ballArchive.js`), bounded atomic archival keeping current + previous cycles hot, snapshot-isolated `getBallsSince()`, memory-efficient `iterateBallsSince()` async generator, and hot-or-archive `attachBallCommentary()`. Added `MongoMemoryReplSet` tests in `server/tests/ballArchive.test.js`. Fixed two real MongoDB Driver 7 / Mongoose 9 catches (sequential reads inside replica-set transactions and BSON `Binary` payload validation). | Verified via `npm test` (5 files, 52 tests passed — 20 scoring engine, 10 persistence, 9 archive/replay/recovery, 2 health, 11 auth/RBAC), `npm run build` (`10.16s`), `npm audit --omit=dev` (0 vulnerabilities), and 10-cycle compression benchmark (`56.5–106.2 MiB` projected 41-day total). |
 | 2026-12-22 | Task 9: Continuous Match Simulator & Match REST APIs | Added validated `SIMULATOR_ENABLED` / `SIMULATOR_INTERVAL_MS` config, `SimulatorLease` model & fencing-token lease service (`simulatorLease.js`), weighted RNG-injectable `deliveryGenerator.js`, drift-aware `MatchSimulator` (`matchSimulator.js`) with non-blocking background archival and post-commit events, `matchSerializers.js`, `matchController.js`, `matchRoutes.js` (`GET /api/matches`, `GET /api/matches/:id`, streaming `GET /api/matches/:id/balls?since=<seq>`, admin-only `POST /api/matches/:id/simulate`), graceful server integration, and `simulatorAndMatchApi.test.js`. Fixed Node 24 disconnect detection (`res.on('close')` with `!res.writableEnded`). | Verified via `npm test` (6 files, 60 tests passed — 20 scoring engine, 10 persistence, 9 archive, 8 simulator/API, 2 health, 11 auth/RBAC), 30s live `MongoMemoryReplSet` check (`13` contiguous balls, min `2474ms` / avg `2499ms` / max `2524ms`, `0` intervals > 3s), `npm run build` (`7.43s`), and `npm audit --omit=dev` (0 vulnerabilities). |
 | 2026-12-22 | Task 9.1: Remaining Legal Balls Bug Fix | Fixed `remainingLegalBalls` in `scoringEngine.js` so it updates for both innings (`0` once completed via overs exhausted, all-out, or early chase; never negative) instead of only during innings 2. Updated stale `remainingLegalBalls` values in `client/src/mocks/matchData.js` and added deterministic regression tests in `scoringEngine.test.js` and `simulatorAndMatchApi.test.js`. | Verified via `npm test` (6 files, 61 tests passed), `npm run build` (`10.33s`), and `MongoMemoryReplSet` API checks (`10` legal → `20` remaining, `11` legal → `19` remaining). |
+| 2026-12-22 | Task 10: WebSocket Infrastructure | Installed `ws` in `server` workspace, updated Helmet CSP (`connect-src 'self' ws: wss:`), created `server/src/websocket/messages.js` and `server/src/websocket/wsServer.js` (exact `/ws?matchId=...&since=<seq>`, `type: "ball"` contract, single-serialization fan-out, race-free register→boundary→replay→buffer→gap-recovery→live handoff, heartbeat, slow-client `1013` isolation, graceful `1001` shutdown, extensible `broadcastToMatch()`), wired into `server.js`, added `websocket.test.js` and reusable `verifyWebSocketLoad.js`. | Verified via `npm test` (7 files, 67 tests passed), `npm run build` (`9.68s`), `npm audit --omit=dev` (0 vulnerabilities), and 50-client local load test (`1,000/1,000` msgs, avg live latency `2.97ms`, max `13.92ms`, `0` >1000ms, `10/10` reconnect replay `100%`, `0` missing/duplicate/out-of-order). |
