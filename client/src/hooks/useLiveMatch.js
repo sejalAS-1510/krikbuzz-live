@@ -29,6 +29,50 @@ const mergeBallBounded = (currentBalls, incomingBall, cycleId) => {
   return next.length > MAX_CLIENT_BALLS ? next.slice(next.length - MAX_CLIENT_BALLS) : next;
 };
 
+const classifyLiveEvent = (ball, msg, seq, prevMatch) => {
+  const prevInnings = prevMatch?.state?.currentInnings;
+  const nextInnings = msg.matchState?.currentInnings;
+  const sameInnings =
+    prevInnings && nextInnings && prevInnings.inningsNumber === nextInnings.inningsNumber;
+
+  const runsChanged = sameInnings
+    ? nextInnings.totalRuns !== prevInnings.totalRuns
+    : (ball.totalRuns ?? 0) > 0;
+  const wicketsChanged = sameInnings
+    ? nextInnings.wickets !== prevInnings.wickets
+    : Boolean(ball.isWicket || ball.type === 'wicket');
+
+  let kind = 'dot';
+  let label = null;
+
+  if (ball.isWicket || ball.type === 'wicket') {
+    kind = 'wicket';
+    label = 'WICKET';
+  } else if (ball.batRuns === 6) {
+    kind = 'six';
+    label = 'SIX';
+  } else if (ball.batRuns === 4) {
+    kind = 'four';
+    label = 'FOUR';
+  } else if (ball.type === 'no_ball' || Boolean(nextInnings?.freeHit)) {
+    kind = 'free_hit';
+    label = 'FREE HIT';
+  } else if ((ball.totalRuns ?? 0) > 0) {
+    kind = 'score';
+  }
+
+  return {
+    seq,
+    cycleId: msg.cycleId,
+    overNumber: ball.overNumber ?? msg.overNumber ?? nextInnings?.currentOverNumber ?? 1,
+    kind,
+    label,
+    runsChanged,
+    wicketsChanged,
+    at: Date.now(),
+  };
+};
+
 /**
  * Connects to the real backend match snapshot REST endpoint and native /ws stream.
  * Handles StrictMode double-mounts, exponential backoff with jitter, offline/online
@@ -46,6 +90,7 @@ export const useLiveMatch = (matchId = 'demo', { enabled = true } = {}) => {
   const [error, setError] = useState('');
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [lastScoreChangeAt, setLastScoreChangeAt] = useState(0);
+  const [liveEvent, setLiveEvent] = useState(null);
 
   // Refs avoid stale closures inside WS/timer callbacks while keeping StrictMode clean
   const mountedRef = useRef(false);
@@ -139,6 +184,7 @@ export const useLiveMatch = (matchId = 'demo', { enabled = true } = {}) => {
         matchRef.current = updatedMatch;
         setMatch(updatedMatch);
         setLastScoreChangeAt(Date.now());
+        setLiveEvent(classifyLiveEvent(ball, msg, seq, prevMatch));
       } else if (isNewCycle || (seq > (prevMatch?.lastSeq ?? 0) && !msg.matchState)) {
         // Replayed newer ball without full state -> sync authoritative snapshot once
         void syncAuthoritativeSnapshot(gen);
@@ -314,6 +360,7 @@ export const useLiveMatch = (matchId = 'demo', { enabled = true } = {}) => {
             matchRef.current = nextMatch;
             setMatch(nextMatch);
             setBalls([]);
+            setLiveEvent(null);
           }
           return;
         }
@@ -399,6 +446,7 @@ export const useLiveMatch = (matchId = 'demo', { enabled = true } = {}) => {
       setMatch(snapMatch);
       setBalls(snapBalls);
       setLastSeq(lastSeqRef.current);
+      setLiveEvent(null);
       setLoading(false);
       setError('');
 
@@ -498,6 +546,7 @@ export const useLiveMatch = (matchId = 'demo', { enabled = true } = {}) => {
     error,
     reconnectAttempt,
     lastScoreChangeAt,
+    liveEvent,
     retry,
   };
 };

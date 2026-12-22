@@ -21,9 +21,9 @@ export const buildPlayerMap = (matchState) => {
 export const getDeliveryDisplay = (ball) => {
   if (!ball) {
     return {
-      label: '·',
-      textLabel: 'Upcoming ball',
-      className: 'border-[#1E2D42] bg-[#0C1523] text-[#94A3B8]',
+      label: '',
+      textLabel: 'Upcoming legal delivery',
+      className: 'border-dashed border-white/[0.16] bg-transparent text-[#A8B5C7]',
       category: 'empty',
     };
   }
@@ -32,7 +32,7 @@ export const getDeliveryDisplay = (ball) => {
     return {
       label: 'W',
       textLabel: 'Wicket',
-      className: 'border-[#F43F5E]/60 bg-[#F43F5E]/20 text-[#FDA4AF]',
+      className: 'border-[#F43F5E]/60 bg-[#F43F5E]/22 text-[#FDA4AF]',
       category: 'wicket',
     };
   }
@@ -41,7 +41,7 @@ export const getDeliveryDisplay = (ball) => {
     return {
       label: 'WD',
       textLabel: 'Wide, 1 extra run',
-      className: 'border-[#FBBF24]/50 bg-[#FBBF24]/15 text-[#FDE68A]',
+      className: 'border-[#FBBF24]/55 bg-[#FBBF24]/18 text-[#FDE68A]',
       category: 'extra',
     };
   }
@@ -51,7 +51,7 @@ export const getDeliveryDisplay = (ball) => {
     return {
       label,
       textLabel: ball.batRuns > 0 ? `No-ball plus ${ball.batRuns} bat run(s)` : 'No-ball, 1 extra run',
-      className: 'border-[#FBBF24]/50 bg-[#FBBF24]/15 text-[#FDE68A]',
+      className: 'border-[#FBBF24]/55 bg-[#FBBF24]/18 text-[#FDE68A]',
       category: 'extra',
     };
   }
@@ -60,7 +60,7 @@ export const getDeliveryDisplay = (ball) => {
     return {
       label: '6',
       textLabel: 'Six runs',
-      className: 'border-[#A78BFA]/60 bg-[#A78BFA]/20 text-[#DDD6FE]',
+      className: 'border-[#A78BFA]/60 bg-[#A78BFA]/22 text-[#DDD6FE]',
       category: 'boundary',
     };
   }
@@ -69,16 +69,16 @@ export const getDeliveryDisplay = (ball) => {
     return {
       label: '4',
       textLabel: 'Four runs',
-      className: 'border-[#38BDF8]/60 bg-[#38BDF8]/20 text-[#BAE6FD]',
+      className: 'border-[#38BDF8]/60 bg-[#38BDF8]/20 text-[#7DD3FC]',
       category: 'boundary',
     };
   }
 
   if (ball.type === 'dot' || ball.batRuns === 0) {
     return {
-      label: '0',
+      label: '•',
       textLabel: 'Dot ball',
-      className: 'border-[#2A3E59] bg-[#0C1523] text-[#94A3B8]',
+      className: 'border-white/[0.12] bg-[#172235] text-[#A8B5C7]',
       category: 'dot',
     };
   }
@@ -86,7 +86,7 @@ export const getDeliveryDisplay = (ball) => {
   return {
     label: String(ball.batRuns),
     textLabel: `${ball.batRuns} ${ball.batRuns === 1 ? 'run' : 'runs'}`,
-    className: 'border-[#10B981]/40 bg-[#10B981]/10 text-[#6EE7B7]',
+    className: 'border-[#10B981]/50 bg-[#10B981]/18 text-[#6EE7B7]',
     category: 'runs',
   };
 };
@@ -224,28 +224,27 @@ export const buildSampleAskAnswer = (question, match) => {
 };
 
 /**
- * Generates deterministic factual ball-by-ball text strictly from persisted
- * delivery fields and team rosters. Never invents stats or poses as AI commentary.
+ * Generates concise, deterministic factual ball-by-ball text strictly from
+ * persisted delivery fields. Avoids repeating the bowler-to-batter header
+ * and never invents facts or poses as AI commentary.
  */
 export const formatBallCommentary = (ball, playerMap = {}) => {
   if (!ball) {
     return '';
   }
 
-  const batter = playerMap[ball.batterId]?.name || ball.batterId;
-  const bowler = playerMap[ball.bowlerId]?.name || ball.bowlerId;
   const freeHitTag = ball.isFreeHit ? ' (Free hit)' : '';
 
   if (ball.type === 'wide') {
-    return `Wide ball from ${bowler} — 1 extra run.${freeHitTag}`;
+    return `Wide — 1 extra.${freeHitTag}`;
   }
 
   if (ball.type === 'no_ball') {
     const batPart =
       ball.batRuns > 0
-        ? ` ${batter} scores ${ball.batRuns} ${ball.batRuns === 1 ? 'run' : 'runs'}.`
+        ? ` + ${ball.batRuns} off the bat`
         : '';
-    return `No-ball by ${bowler} (1 extra).${batPart} Free hit next.`;
+    return `No-ball — 1 extra${batPart}. Free hit next.`;
   }
 
   if (ball.type === 'wicket' || ball.isWicket) {
@@ -253,22 +252,26 @@ export const formatBallCommentary = (ball, playerMap = {}) => {
       ? playerMap[ball.dismissal.fielderId]?.name || ball.dismissal.fielderId
       : null;
     if (ball.dismissal?.type === 'caught') {
-      return `Wicket! ${batter} caught${fielderName ? ` by ${fielderName}` : ''} off ${bowler}.`;
+      return `OUT! Caught${fielderName ? ` by ${fielderName}` : ''}.`;
     }
-    return `Wicket! ${batter} bowled by ${bowler}.`;
+    return 'OUT! Bowled.';
   }
 
   if (ball.type === 'dot' || ball.batRuns === 0) {
-    return `Dot ball — ${bowler} to ${batter}.${freeHitTag}`;
+    return `Dot ball, no run.${freeHitTag}`;
   }
 
   if (ball.batRuns === 4) {
-    return `FOUR! ${batter} hits 4 runs off ${bowler}.${freeHitTag}`;
+    return `FOUR — 4 runs.${freeHitTag}`;
   }
 
   if (ball.batRuns === 6) {
-    return `SIX! ${batter} hits 6 runs off ${bowler}.${freeHitTag}`;
+    return `SIX — 6 runs.${freeHitTag}`;
   }
 
-  return `${batter} scores ${ball.batRuns} ${ball.batRuns === 1 ? 'run' : 'runs'} off ${bowler}.${freeHitTag}`;
+  if (ball.batRuns === 1) {
+    return `Single — 1 run.${freeHitTag}`;
+  }
+
+  return `${ball.batRuns} runs.${freeHitTag}`;
 };

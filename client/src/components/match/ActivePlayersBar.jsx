@@ -11,7 +11,7 @@ function BatIcon() {
       className="inline-block shrink-0 text-[#10B981]"
       aria-hidden="true"
     >
-      <path d="M11.8 2L14 4.2L6.8 11.4L4.6 9.2L11.8 2Z" fill="currentColor" fillOpacity="0.9" />
+      <path d="M11.8 2L14 4.2L6.8 11.4L4.6 9.2L11.8 2Z" fill="currentColor" fillOpacity="0.95" />
       <path
         d="M4.6 9.2L2 14L6.8 11.4"
         stroke="currentColor"
@@ -34,12 +34,12 @@ export default function ActivePlayersBar({ match }) {
     return (
       <div
         aria-label="Innings complete notice"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#1E2D42] bg-[#111C2B] px-4 py-2.5 text-xs text-[#CBD5E1]"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#111827] px-4 py-2.5 text-sm text-[#A8B5C7]"
       >
         <span className="font-medium text-[#F8FAFC]">
           Innings complete — no active batters or bowler.
         </span>
-        <span className="text-[#A3B1C6]">See full figures in the Scorecard tab.</span>
+        <span className="text-xs">View full figures in the Scorecard tab.</span>
       </div>
     );
   }
@@ -52,51 +52,36 @@ export default function ActivePlayersBar({ match }) {
   const bowlColor = getTeamColor(innings.bowlingTeamCode);
 
   const renderBatter = (batter, isStriker) => {
-    if (!batter) {
-      return null;
-    }
+    if (!batter) return null;
+
     return (
-      <div
-        className={`flex min-w-0 items-center justify-between gap-2 rounded-lg border px-3 py-2 ${
-          isStriker
-            ? 'border-[#10B981]/40 bg-[#10B981]/[0.07]'
-            : 'border-[#1E2D42] bg-[#0C1523]'
-        }`}
-      >
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <span
-              className="h-1.5 w-1.5 shrink-0 rounded-full"
-              style={{ backgroundColor: batColor }}
-              aria-hidden="true"
-            />
-            <span className="truncate text-xs font-semibold text-[#F8FAFC] sm:text-[13px]">
-              {batter.name}
-            </span>
-            {isStriker && (
-              <>
-                <BatIcon />
-                <span className="sr-only">(on strike)</span>
-              </>
-            )}
-          </div>
-          <p className="mt-0.5 text-[11px] text-[#A3B1C6]">
-            {isPreMatch
-              ? isStriker
-                ? 'Opening striker'
-                : 'Opening non-striker'
-              : isStriker
-                ? 'Striker'
-                : 'Non-striker'}
-          </p>
+      <div className="flex min-w-0 items-center justify-between gap-3 px-4 py-2.5 lg:py-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className="h-1.5 w-1.5 shrink-0 rounded-full"
+            style={{ backgroundColor: isStriker ? '#10B981' : batColor }}
+            aria-hidden="true"
+          />
+          <span className="truncate text-sm font-semibold text-[#F8FAFC]">{batter.name}</span>
+          {isStriker && (
+            <>
+              <BatIcon />
+              <span className="sr-only">(on strike)</span>
+            </>
+          )}
+          <span className="hidden text-xs text-[#A8B5C7] xl:inline">
+            {isPreMatch ? (isStriker ? 'Opening' : 'Non-striker') : isStriker ? 'Striker' : ''}
+          </span>
         </div>
 
-        <div className="shrink-0 text-right tabular-nums">
-          <p className="text-sm font-bold text-[#F8FAFC]">
-            {batter.runs}{' '}
-            <span className="text-xs font-normal text-[#A3B1C6]">({batter.ballsFaced})</span>
-          </p>
-          <p className="text-[11px] text-[#CBD5E1]">SR {batter.strikeRate.toFixed(1)}</p>
+        <div className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
+          <span className="text-sm font-bold text-[#F8FAFC]">
+            {batter.runs}
+            <span className="ml-0.5 text-xs font-normal text-[#A8B5C7]">({batter.ballsFaced})</span>
+          </span>
+          <span className="w-[54px] text-right text-xs text-[#A8B5C7]">
+            SR {batter.strikeRate.toFixed(0)}
+          </span>
         </div>
       </div>
     );
@@ -105,36 +90,34 @@ export default function ActivePlayersBar({ match }) {
   return (
     <section
       aria-label="Active batters and current bowler"
-      className="rounded-xl border border-[#1E2D42] bg-[#111C2B] p-3"
+      className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#111827]"
     >
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid divide-y divide-white/[0.08] lg:grid-cols-3 lg:divide-x lg:divide-y-0">
         {renderBatter(striker, true)}
         {renderBatter(nonStriker, false)}
 
         {bowler && (
-          <div className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-[#1E2D42] bg-[#0C1523] px-3 py-2 sm:col-span-2 lg:col-span-1">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span
-                  className="h-1.5 w-1.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: bowlColor }}
-                  aria-hidden="true"
-                />
-                <span className="truncate text-xs font-semibold text-[#F8FAFC] sm:text-[13px]">
-                  {bowler.name}
-                </span>
-              </div>
-              <p className="mt-0.5 text-[11px] text-[#A3B1C6]">
-                {isPreMatch ? 'Opening bowler' : 'Current bowler'}
-              </p>
+          <div className="flex min-w-0 items-center justify-between gap-3 px-4 py-2.5 lg:py-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ backgroundColor: bowlColor }}
+                aria-hidden="true"
+              />
+              <span className="truncate text-sm font-semibold text-[#F8FAFC]">{bowler.name}</span>
+              <span className="hidden text-xs text-[#A8B5C7] xl:inline">
+                {isPreMatch ? 'Opening' : 'Bowling'}
+              </span>
             </div>
 
-            <div className="shrink-0 text-right tabular-nums">
-              <p className="text-sm font-bold text-[#F8FAFC]">
-                {bowler.wickets}-{bowler.runsConceded}{' '}
-                <span className="text-xs font-normal text-[#A3B1C6]">({bowler.overs} ov)</span>
-              </p>
-              <p className="text-[11px] text-[#CBD5E1]">Econ {bowler.economyRate.toFixed(2)}</p>
+            <div className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
+              <span className="text-sm font-bold text-[#F8FAFC]">
+                {bowler.wickets}-{bowler.runsConceded}
+                <span className="ml-0.5 text-xs font-normal text-[#A8B5C7]">({bowler.overs})</span>
+              </span>
+              <span className="w-[62px] text-right text-xs text-[#A8B5C7]">
+                Ec {bowler.economyRate.toFixed(1)}
+              </span>
             </div>
           </div>
         )}

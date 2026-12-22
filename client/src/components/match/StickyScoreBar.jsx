@@ -7,6 +7,7 @@ export default function StickyScoreBar({
   isPreview = false,
   connectionLost = false,
   connectionStatus = null,
+  stickyFlow = false,
 }) {
   const state = match?.state;
   const innings = state?.currentInnings;
@@ -20,6 +21,7 @@ export default function StickyScoreBar({
   const isCompleted = state.status === 'completed';
   const isChase = innings.inningsNumber === 2 && state.target !== null;
   const effectiveStatus = connectionLost ? 'offline' : connectionStatus;
+  const showLiveBadge = !isCompleted && !isPreview && effectiveStatus === 'live';
 
   const rightSummary = (() => {
     if (isCompleted && state.result?.summary) {
@@ -34,15 +36,19 @@ export default function StickyScoreBar({
     return `CRR ${innings.runRate.toFixed(2)}`;
   })();
 
+  const positionClass = stickyFlow
+    ? 'sticky top-[57px] z-20 md:top-[65px] opacity-100 pointer-events-auto'
+    : `fixed inset-x-0 top-[57px] z-20 transition-opacity duration-150 md:top-[65px] ${
+        visible ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
+      }`;
+
   return (
     <div
       data-testid="sticky-score-bar"
-      aria-hidden={!visible}
-      className={`fixed inset-x-0 top-[61px] z-20 border-b border-[#1E2D42] bg-[#0C1523]/95 backdrop-blur-sm transition-opacity duration-150 ${
-        visible ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
-      }`}
+      aria-hidden={stickyFlow ? false : !visible}
+      className={`border-b border-white/[0.08] bg-[#0D1523]/95 backdrop-blur-sm ${positionClass}`}
     >
-      <div className="mx-auto flex h-11 w-full max-w-[1400px] items-center justify-between gap-3 px-4 sm:px-6">
+      <div className="mx-auto flex h-11 w-full max-w-[1320px] items-center justify-between gap-3 px-3.5 sm:px-6">
         <div className="flex min-w-0 items-center gap-2.5">
           <span
             className="h-2 w-2 shrink-0 rounded-full"
@@ -54,10 +60,10 @@ export default function StickyScoreBar({
           </span>
           <span className="tabular-nums text-sm font-extrabold text-[#F8FAFC] sm:text-base">
             {innings.totalRuns}
-            <span className="text-[#A3B1C6]">/{innings.wickets}</span>
+            <span className="text-[#A8B5C7]">/{innings.wickets}</span>
           </span>
-          <span className="tabular-nums text-xs text-[#CBD5E1]">({innings.oversDisplay})</span>
-          {(effectiveStatus === 'offline' || effectiveStatus === 'reconnecting') && (
+          <span className="tabular-nums text-xs text-[#A8B5C7]">({innings.oversDisplay})</span>
+          {(effectiveStatus === 'offline' || effectiveStatus === 'reconnecting') && !isCompleted && (
             <WifiOff
               className="h-3.5 w-3.5 shrink-0 text-[#FBBF24]"
               aria-label={effectiveStatus === 'offline' ? 'Offline' : 'Reconnecting'}
@@ -65,15 +71,20 @@ export default function StickyScoreBar({
           )}
         </div>
 
-        <div className="flex min-w-0 items-center gap-2">
-          {effectiveStatus === 'live' && !isPreview && (
-            <span className="hidden items-center gap-1 rounded border border-[#10B981]/45 bg-[#10B981]/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#6EE7B7] sm:inline-flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" aria-hidden="true" />
+        <div className="flex min-w-0 items-center gap-2.5">
+          {showLiveBadge && (
+            <span className="hidden items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#EF4444] sm:inline-flex">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#EF4444]" aria-hidden="true" />
               Live
             </span>
           )}
-          {isPreview && (
-            <span className="hidden rounded border border-[#10B981]/35 bg-[#10B981]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#6EE7B7] sm:inline-flex">
+          {isCompleted && (
+            <span className="hidden text-[11px] font-bold uppercase tracking-wider text-[#A8B5C7] sm:inline-flex">
+              Final
+            </span>
+          )}
+          {isPreview && !isCompleted && (
+            <span className="hidden text-[11px] font-bold uppercase tracking-wider text-[#10B981] sm:inline-flex">
               Preview
             </span>
           )}
