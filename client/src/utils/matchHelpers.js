@@ -222,3 +222,53 @@ export const buildSampleAskAnswer = (question, match) => {
     source: 'Sample answer from preview scorecard',
   };
 };
+
+/**
+ * Generates deterministic factual ball-by-ball text strictly from persisted
+ * delivery fields and team rosters. Never invents stats or poses as AI commentary.
+ */
+export const formatBallCommentary = (ball, playerMap = {}) => {
+  if (!ball) {
+    return '';
+  }
+
+  const batter = playerMap[ball.batterId]?.name || ball.batterId;
+  const bowler = playerMap[ball.bowlerId]?.name || ball.bowlerId;
+  const freeHitTag = ball.isFreeHit ? ' (Free hit)' : '';
+
+  if (ball.type === 'wide') {
+    return `Wide ball from ${bowler} — 1 extra run.${freeHitTag}`;
+  }
+
+  if (ball.type === 'no_ball') {
+    const batPart =
+      ball.batRuns > 0
+        ? ` ${batter} scores ${ball.batRuns} ${ball.batRuns === 1 ? 'run' : 'runs'}.`
+        : '';
+    return `No-ball by ${bowler} (1 extra).${batPart} Free hit next.`;
+  }
+
+  if (ball.type === 'wicket' || ball.isWicket) {
+    const fielderName = ball.dismissal?.fielderId
+      ? playerMap[ball.dismissal.fielderId]?.name || ball.dismissal.fielderId
+      : null;
+    if (ball.dismissal?.type === 'caught') {
+      return `Wicket! ${batter} caught${fielderName ? ` by ${fielderName}` : ''} off ${bowler}.`;
+    }
+    return `Wicket! ${batter} bowled by ${bowler}.`;
+  }
+
+  if (ball.type === 'dot' || ball.batRuns === 0) {
+    return `Dot ball — ${bowler} to ${batter}.${freeHitTag}`;
+  }
+
+  if (ball.batRuns === 4) {
+    return `FOUR! ${batter} hits 4 runs off ${bowler}.${freeHitTag}`;
+  }
+
+  if (ball.batRuns === 6) {
+    return `SIX! ${batter} hits 6 runs off ${bowler}.${freeHitTag}`;
+  }
+
+  return `${batter} scores ${ball.batRuns} ${ball.batRuns === 1 ? 'run' : 'runs'} off ${bowler}.${freeHitTag}`;
+};

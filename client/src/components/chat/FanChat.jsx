@@ -5,7 +5,7 @@ import { useAuth } from '../../hooks/useAuth.js';
 import { getUserInitials } from '../../utils/validation.js';
 import EmptyState from '../common/EmptyState.jsx';
 
-export default function FanChat({ initialMessages = [], error = '' }) {
+export default function FanChat({ initialMessages = [], error = '', available = true }) {
   const { user, isAuthenticated } = useAuth();
   const [messages, setMessages] = useState(initialMessages);
   const [draft, setDraft] = useState('');
@@ -96,7 +96,11 @@ export default function FanChat({ initialMessages = [], error = '' }) {
       )}
 
       <div className="border-t border-[#1E2D42] p-3">
-        {isAuthenticated ? (
+        {!available ? (
+          <p className="text-center text-xs text-[#A3B1C6]">
+            Fan chat is coming soon — real-time messaging is not enabled yet.
+          </p>
+        ) : isAuthenticated ? (
           <>
             <form onSubmit={handleSend} className="flex items-center gap-2">
               <label htmlFor="fan-chat-input" className="sr-only">

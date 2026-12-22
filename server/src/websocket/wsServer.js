@@ -316,6 +316,8 @@ export const createWebSocketGateway = ({
       broadcastToMatch(matchDoc.matchId, 'cycle_started', {
         cycleId: matchDoc.cycleId,
         lastSeq: matchDoc.lastSeq,
+        status: matchDoc.status,
+        matchState: matchDoc.state,
       });
     });
     const unsubscribe = () => {

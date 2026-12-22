@@ -6,6 +6,7 @@ export default function StickyScoreBar({
   visible = false,
   isPreview = false,
   connectionLost = false,
+  connectionStatus = null,
 }) {
   const state = match?.state;
   const innings = state?.currentInnings;
@@ -18,6 +19,7 @@ export default function StickyScoreBar({
   const battingColor = getTeamColor(battingCode);
   const isCompleted = state.status === 'completed';
   const isChase = innings.inningsNumber === 2 && state.target !== null;
+  const effectiveStatus = connectionLost ? 'offline' : connectionStatus;
 
   const rightSummary = (() => {
     if (isCompleted && state.result?.summary) {
@@ -55,15 +57,21 @@ export default function StickyScoreBar({
             <span className="text-[#A3B1C6]">/{innings.wickets}</span>
           </span>
           <span className="tabular-nums text-xs text-[#CBD5E1]">({innings.oversDisplay})</span>
-          {connectionLost && (
+          {(effectiveStatus === 'offline' || effectiveStatus === 'reconnecting') && (
             <WifiOff
               className="h-3.5 w-3.5 shrink-0 text-[#FBBF24]"
-              aria-label="Connection lost"
+              aria-label={effectiveStatus === 'offline' ? 'Offline' : 'Reconnecting'}
             />
           )}
         </div>
 
         <div className="flex min-w-0 items-center gap-2">
+          {effectiveStatus === 'live' && !isPreview && (
+            <span className="hidden items-center gap-1 rounded border border-[#10B981]/45 bg-[#10B981]/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#6EE7B7] sm:inline-flex">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" aria-hidden="true" />
+              Live
+            </span>
+          )}
           {isPreview && (
             <span className="hidden rounded border border-[#10B981]/35 bg-[#10B981]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#6EE7B7] sm:inline-flex">
               Preview

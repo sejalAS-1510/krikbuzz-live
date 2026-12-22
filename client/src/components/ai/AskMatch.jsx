@@ -8,7 +8,11 @@ const SUGGESTIONS = [
   'Who took the most wickets?',
 ];
 
-export default function AskMatch({ match, unavailable = false }) {
+export default function AskMatch({
+  match,
+  unavailable = false,
+  unavailableMessage = 'AI match Q&A is coming soon — live LLM integration is not enabled yet.',
+}) {
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -92,7 +96,7 @@ export default function AskMatch({ match, unavailable = false }) {
           className="mt-3 flex items-start gap-2 rounded-lg border border-[#FBBF24]/35 bg-[#FBBF24]/10 px-3 py-2 text-xs text-[#FDE68A]"
         >
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Match Q&A is unavailable right now. Live AI integration is coming next.</span>
+          <span>{unavailableMessage}</span>
         </div>
       )}
 

@@ -9,7 +9,7 @@ const BUCKETS = [
   { id: '11+', label: '11+ runs', description: 'Big over' },
 ];
 
-export default function PredictionCard({ match }) {
+export default function PredictionCard({ match, available = true }) {
   const { isAuthenticated } = useAuth();
   const innings = match?.state?.currentInnings;
   const isCompleted = match?.state?.status === 'completed';
@@ -40,6 +40,33 @@ export default function PredictionCard({ match }) {
     setSelectedBucket(null);
     setPreviewResult(null);
   };
+
+  if (!available) {
+    return (
+      <section
+        aria-label="Predict next over"
+        className="rounded-xl border border-[#1E2D42] bg-[#111C2B] p-4"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#10B981]/30 bg-[#10B981]/10 text-[#10B981]">
+              <Target className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-sm font-semibold text-[#F8FAFC]">Predict Next Over</h2>
+              <p className="text-[11px] text-[#A3B1C6]">Coming soon</p>
+            </div>
+          </div>
+          <span className="rounded bg-[#0C1523] px-2 py-0.5 text-[10px] font-medium text-[#A3B1C6]">
+            +10 exact · +3 near
+          </span>
+        </div>
+        <p className="mt-3 rounded-lg border border-[#1E2D42] bg-[#0C1523] px-3 py-3 text-xs leading-relaxed text-[#A3B1C6]">
+          Over predictions and automatic scoring will be enabled once the predictions service is connected.
+        </p>
+      </section>
+    );
+  }
 
   return (
     <section

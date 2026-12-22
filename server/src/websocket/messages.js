@@ -39,6 +39,9 @@ export const buildBallMessage = ({ ball, matchDoc = null }) => {
           bowlingTeam: summary.bowlingTeam,
           currentBatters: summary.currentBatters,
           currentBowler: summary.currentBowler,
+          // Compact authoritative match snapshot sent on live broadcasts only so
+          // replayed historical balls can never overwrite newer scoreboard state.
+          matchState: matchDoc.state,
         }
       : {}),
   };

@@ -39,7 +39,13 @@ function TeamCrest({ code, color, size = 40 }) {
   );
 }
 
-export default function MatchScoreboard({ match, isPreview = false, connectionLost = false }) {
+export default function MatchScoreboard({
+  match,
+  isPreview = false,
+  connectionLost = false,
+  connectionStatus = null,
+  scorePulse = false,
+}) {
   const state = match?.state;
   const innings = state?.currentInnings;
 
@@ -55,11 +61,14 @@ export default function MatchScoreboard({ match, isPreview = false, connectionLo
   const isCompleted = state.status === 'completed';
   const isChase = innings.inningsNumber === 2 && state.target !== null;
   const situation = getMatchSituation(match);
+  const effectiveStatus = connectionLost ? 'offline' : connectionStatus;
 
   return (
     <section
       aria-label="Match scoreboard"
-      className="relative overflow-hidden rounded-2xl border border-[#1E2D42] bg-[#111C2B]"
+      className={`relative overflow-hidden rounded-2xl border bg-[#111C2B] motion-safe:transition-colors motion-safe:duration-300 ${
+        scorePulse ? 'border-[#10B981]/60' : 'border-[#1E2D42]'
+      }`}
     >
       {/* Subtle stadium crease and arc background geometry */}
       <svg
@@ -82,7 +91,7 @@ export default function MatchScoreboard({ match, isPreview = false, connectionLo
             <span className="inline-flex items-center rounded-md border border-[#2A3E59] bg-[#0C1523] px-2 py-0.5 font-semibold tracking-wide text-[#F8FAFC]">
               {state.format || 'T5'}
             </span>
-            <span className="text-[#94A3B8]">
+            <span className="text-[#A3B1C6]">
               {isCompleted
                 ? 'Final Result'
                 : innings.inningsNumber === 1
@@ -92,16 +101,39 @@ export default function MatchScoreboard({ match, isPreview = false, connectionLo
             <span className="hidden text-[#2A3E59] sm:inline" aria-hidden="true">
               •
             </span>
-            <span className="hidden text-[#94A3B8] sm:inline">
+            <span className="hidden text-[#A3B1C6] sm:inline">
               {state.config.oversPerInnings} overs / side
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {connectionLost && (
+            {effectiveStatus === 'live' && !isPreview && (
+              <span
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/50 bg-[#10B981]/15 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#6EE7B7]"
+                aria-label="Live stream connected"
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full bg-[#10B981] motion-safe:animate-pulse"
+                  aria-hidden="true"
+                />
+                Live
+              </span>
+            )}
+            {effectiveStatus === 'connecting' && !isPreview && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#2A3E59] bg-[#0C1523] px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#CBD5E1]">
+                Connecting
+              </span>
+            )}
+            {effectiveStatus === 'reconnecting' && !isPreview && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FBBF24]/45 bg-[#FBBF24]/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#FDE68A]">
+                <WifiOff className="h-3 w-3" aria-hidden="true" />
+                Reconnecting
+              </span>
+            )}
+            {effectiveStatus === 'offline' && (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#FDE68A]">
                 <WifiOff className="h-3 w-3" aria-hidden="true" />
-                Connection lost
+                Offline
               </span>
             )}
             {isPreview && (
@@ -113,7 +145,7 @@ export default function MatchScoreboard({ match, isPreview = false, connectionLo
               className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${
                 isCompleted
                   ? 'border-[#2A3E59] bg-[#0C1523] text-[#F8FAFC]'
-                  : 'border-[#2A3E59] bg-[#0C1523] text-[#94A3B8]'
+                  : 'border-[#2A3E59] bg-[#0C1523] text-[#A3B1C6]'
               }`}
             >
               {isCompleted ? 'Completed' : innings.totalDeliveries === 0 ? 'Scheduled' : 'In Progress'}
