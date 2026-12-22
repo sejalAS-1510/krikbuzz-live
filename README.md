@@ -201,6 +201,28 @@ Located under `server/src/services/cricket/`, the scoring engine is independent 
   - Global sequence numbers are intentionally omitted here and will be assigned during persistence/simulation. Match state keeps only bounded `currentOverDeliveries` and `lastCompletedOver` (no unbounded full-match delivery history).
   - Automatic match restart is not implemented yet; deliveries after match completion are rejected.
 
+## Persistent Match & Delivery Models (MongoDB)
+
+The persistence layer stores live match state and every delivery atomically using MongoDB multi-document transactions (requires a replica set — Atlas and `MongoMemoryReplSet` in tests):
+
+- **`Match` model (`server/src/models/Match.js`):** Singleton public document (`matchId: 'demo'`, unique index) storing `cycleId` (starts at `1`), `lastSeq` (starts at `0`), `configVersion`, `status`, `timestamps`, and the authoritative bounded scoring-engine `state` (`minimize: false` preserves empty objects; no unbounded delivery history).
+- **`Ball` model (`server/src/models/Ball.js`):** Compact delivery document (no embedded full match state; optional `commentary` field reserved for future AI commentary) with fields mirroring the scoring engine (`matchId`, `cycleId`, `seq`, `inningsNumber`, `overNumber`, `type`, `isLegalDelivery`, `batterId`, `bowlerId`, `batRuns`, `extraRuns`, `totalRuns`, `isWicket`, `dismissal`, `isFreeHit`, `grantsFreeHit`, `scoreAfter`, `wicketsAfter`, `legalBallsAfter`, `oversAfter`, `runRateAfter`, `overRuns`, `completedOverRuns`, `isOverComplete`, `isInningsComplete`, `isMatchComplete`, `commentary`, `timestamp`).
+- **Database indexes:**
+  - `Match`: `{ matchId: 1 }` (`unique: true`).
+  - `Ball`: `{ matchId: 1, seq: 1 }` (`unique: true`) — enforces monotonic sequence integrity and powers ordered replay queries (`seq > since`).
+  - `Ball`: `{ matchId: 1, cycleId: 1, inningsNumber: 1, overNumber: 1, seq: 1 }` — supports cycle, innings, and over-based queries.
+- **Persistence service (`server/src/services/matchPersistence.js`):**
+  - `getOrCreateDemoMatch()`: Idempotent atomic `$setOnInsert` upsert safe under concurrent initialization and restarts (never resets an existing match).
+  - `getCurrentMatch(matchId)`: Returns the authoritative current match document.
+  - `persistDelivery(matchId, outcome)`: Runs inside a MongoDB transaction (`majority` read/write concern) with no external side effects. Reuses pure `applyDelivery()`, increments `lastSeq` monotonically (including wides and no-balls; never resets across innings or cycles; never uses counts or timestamps), guards the `Match` update with `{ _id, cycleId, lastSeq }`, inserts the `Ball`, and returns only after commit.
+  - `getBallsSince(matchId, since, { maxSeq })`: Returns deliveries strictly greater than `since` (optionally bounded by `maxSeq`) sorted ascending by `seq`, spanning cycle boundaries without silent truncation.
+  - `startNextCycle(matchId)`: Atomically advances a completed match to `cycleId + 1` with fresh state while preserving `matchId`, `lastSeq`, and all previous `Ball` history; rejects premature or duplicate resets.
+- **Multi-instance scaling note:** MongoDB transactions guarantee atomic per-delivery consistency, but running the automated simulator across multiple Node.js instances will require separate leader-election/lease coordination in a future task.
+- **Storage considerations (1 delivery every 2.5s = 34,560 docs/day):**
+  - Measured `Ball` BSON size: **477 B** (normal), **569 B** (caught wicket), **572 B** (with ~95-char commentary).
+  - Daily logical growth (uncompressed): **~16.8 MB/day** (no commentary) to **~20.0 MB/day** (with short commentary), plus ~3.5–4.1 MB/day uncompressed index overhead.
+  - Through **31 Jan 2027** (41 days from 22 Dec 2026 = **1,416,960** deliveries): **~687–822 MB** logical BSON data (**~829–992 MB** including uncompressed indexes). WiredTiger compression typically reduces on-disk size 2×–4×, but **Atlas M0 (512 MB limit)** should be monitored closely. No TTL or automatic deletion is configured.
+
 ## Feature Status
 
 | Feature | Status |
@@ -216,6 +238,7 @@ Located under `server/src/services/cricket/`, the scoring engine is independent 
 | JWT & bcrypt authentication (`signup`, `login`, `me`) | Implemented & tested |
 | Role-based authorization middleware (`fan`, `admin`) & admin CLI script | Implemented & tested |
 | Deterministic cricket scoring engine (`server/src/services/cricket/`) | Implemented & tested |
+| Persistent `Match` & `Ball` models + atomic transaction persistence (`matchPersistence.js`) | Implemented & tested |
 | Live scoreboard & ball-by-ball feed | Not started |
 | Automated cricket simulator | Not started |
 | WebSocket server (`ws`) & missed-delivery recovery | Not started |
@@ -236,3 +259,4 @@ Located under `server/src/services/cricket/`, the scoring engine is independent 
 | 2026-12-21 | Task 5: Production Deployment Readiness | Moved `cross-env` from root `devDependencies` to `dependencies`, added `validateProductionEnv()` enforcing `MONGODB_URI` and `JWT_SECRET` before connecting/listening in production, bound the HTTP server to `0.0.0.0` in production while preserving dev binding, ignored `.deployinn.json` in `.gitignore`, and documented generic production build/startup steps in `README.md`. | Verified via `npm test`, `npm run build`, `npm audit --omit=dev`, production startup checks (`/api/health`, `/`, `/login`, `/signup`, custom `PORT`, CORS headers, bundle URL check), and missing-secret startup abort checks. |
 | 2026-12-21 | Task 5.1: Docker Deployment Compatibility | Added a root multi-stage `Dockerfile` (`node:24-bookworm-slim`) and `.dockerignore` that copy all workspace manifests (`package.json`, `package-lock.json`, `client/package.json`, `server/package.json`) before `npm ci`, skip `mongodb-memory-server` postinstall downloads, run `npm ci --omit=dev` in the final stage, verify `bcrypt`/`cross-env`/`client/dist/index.html`, run as non-root `node` user, and exclude all `.env*` files. Updated `README.md` and `ARCHITECTURE.md`. | Verified via `docker build --progress=plain -t krikbuzz-live-test .` (`445MB`, Node `v24.24.0`, non-root `node` `1000:1000`, `client/dist/index.html` present, 0 `.env*` files, `bcrypt` hash/compare ok, `cross-env`/`express`/`mongoose` present, `mongodb-memory-server`/`vite` excluded, dynamic `PORT=9123`, missing-secret abort), `npm test` (13/13), `npm run build`, and `npm audit --omit=dev` (0 vulnerabilities). |
 | 2026-12-22 | Task 6: Cricket Scoring Engine | Implemented the pure, deterministic, non-mutating T5 cricket scoring engine under `server/src/services/cricket/` (`constants.js`, `matchConfig.js`, `calculations.js`, `validators.js`, `scoringEngine.js`, `index.js`) with Mumbai Mavericks (`MUM`) and Delhi Strikers (`DEL`) squads, 5-bowler rotations, full delivery/free-hit/wicket/over/innings/result rules, preserved transition metadata, and bounded over state. Added Vitest unit tests in `server/tests/scoringEngine.test.js` and updated `README.md` and `ARCHITECTURE.md`. | Verified via `npm test` (3 files, 32 tests passed — 19 scoring engine, 2 health, 11 auth/RBAC) and `npm run build`. |
+| 2026-12-22 | Task 7: Persistent Match & Delivery Models | Added `Match` and `Ball` Mongoose models (`server/src/models/Match.js`, `server/src/models/Ball.js`) with non-redundant unique/compound indexes and `server/src/services/matchPersistence.js` (`getOrCreateDemoMatch`, `getCurrentMatch`, `persistDelivery`, `getBallsSince`, `startNextCycle`) using MongoDB transactions and optimistic `{ _id, cycleId, lastSeq }` concurrency guards. Added completed-innings rate regression test in `scoringEngine.test.js` and `MongoMemoryReplSet` integration tests in `server/tests/matchPersistence.test.js`. Updated `README.md` and `ARCHITECTURE.md`. | Verified via `npm test` (4 files, 43 tests passed — 20 scoring engine, 10 persistence/transaction, 2 health, 11 auth/RBAC), `npm run build` (`6.62s`), and `npm audit --omit=dev` (0 vulnerabilities). |

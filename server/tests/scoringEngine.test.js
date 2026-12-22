@@ -609,4 +609,50 @@ describe('Cricket Scoring Engine — Innings Transitions & Match Results', () =>
     });
     assertNoInvalidNumbersInInnings(state.currentInnings);
   });
+
+  it('preserves actual run rate, batting strike rates, and bowling economy rates after innings and match completion', () => {
+    const initial = createInitialMatchState({ oversPerInnings: 1 });
+
+    // Innings 1: 4 + 6 + 1 + 0 + 2 + 1 = 14 (RR 14.00)
+    let { state } = applySequence(initial, [
+      { type: 'runs', runs: 4 },
+      { type: 'runs', runs: 6 },
+      { type: 'runs', runs: 1 },
+      { type: 'dot' },
+      { type: 'runs', runs: 2 },
+      { type: 'runs', runs: 1 },
+    ]);
+
+    const first = state.completedInnings[0];
+    expect(first.status).toBe('completed');
+    expect(first.totalRuns).toBe(14);
+    expect(first.runRate).toBe(14);
+    expect(first.battingStats['mum-01'].runs).toBe(11);
+    expect(first.battingStats['mum-01'].ballsFaced).toBe(3);
+    expect(first.battingStats['mum-01'].strikeRate).toBe(366.67);
+    expect(first.battingStats['mum-02'].runs).toBe(3);
+    expect(first.battingStats['mum-02'].ballsFaced).toBe(3);
+    expect(first.battingStats['mum-02'].strikeRate).toBe(100);
+    expect(first.bowlingStats['del-08'].economyRate).toBe(14);
+
+    // Innings 2: chase completes on ball 3 (6 + 6 + 4 = 16; RR 32.00; RRR 0)
+    ({ state } = applySequence(state, [
+      { type: 'runs', runs: 6 },
+      { type: 'runs', runs: 6 },
+      { type: 'runs', runs: 4 },
+    ]));
+
+    expect(state.status).toBe('completed');
+    const second = state.completedInnings[1];
+    expect(second.runRate).toBe(32);
+    expect(second.requiredRunRate).toBe(0);
+    expect(second.battingStats['del-01'].runs).toBe(16);
+    expect(second.battingStats['del-01'].ballsFaced).toBe(3);
+    expect(second.battingStats['del-01'].strikeRate).toBe(533.33);
+    expect(second.bowlingStats['mum-08'].economyRate).toBe(32);
+
+    // First innings stats remain preserved after match completion
+    expect(state.completedInnings[0].runRate).toBe(14);
+    expect(state.completedInnings[0].bowlingStats['del-08'].economyRate).toBe(14);
+  });
 });
