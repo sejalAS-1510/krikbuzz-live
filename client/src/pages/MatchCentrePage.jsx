@@ -25,6 +25,7 @@ import ErrorState from '../components/common/ErrorState.jsx';
 import { useAuth } from '../hooks/useAuth.js';
 import { useLiveMatch } from '../hooks/useLiveMatch.js';
 import { usePredictions } from '../hooks/usePredictions.js';
+import { useLeaderboard } from '../hooks/useLeaderboard.js';
 
 const IS_EXPLICIT_DEV_PREVIEW =
   import.meta.env.DEV &&
@@ -204,6 +205,14 @@ export default function MatchCentrePage() {
     token,
     isAuthenticated,
     connectionStatus,
+    lastSettlementEvent: live.lastSettlementEvent,
+    enabled: !IS_EXPLICIT_DEV_PREVIEW,
+  });
+
+  const leaderboardState = useLeaderboard({
+    matchId: 'demo',
+    leaderboardUpdate: live.leaderboardUpdate,
+    connectionStatus,
     enabled: !IS_EXPLICIT_DEV_PREVIEW,
   });
   const isDisconnected =
@@ -271,10 +280,11 @@ export default function MatchCentrePage() {
     return () => observer.disconnect();
   }, [activeMatch?.matchId, isLoading, isError, isDesktop, mobileTab, showMobileSubScreenBar]);
 
-  const leaderboardEntries =
-    IS_EXPLICIT_DEV_PREVIEW && previewModule && previewKey !== 'empty'
+  const leaderboardEntries = IS_EXPLICIT_DEV_PREVIEW
+    ? previewModule && previewKey !== 'empty'
       ? previewModule.MOCK_LEADERBOARD || []
-      : [];
+      : []
+    : leaderboardState.entries;
 
   const chatMessages =
     IS_EXPLICIT_DEV_PREVIEW && previewModule && previewKey !== 'empty'
@@ -596,6 +606,9 @@ export default function MatchCentrePage() {
         open={leaderboardOpen}
         onClose={() => setLeaderboardOpen(false)}
         entries={leaderboardEntries}
+        loading={!IS_EXPLICIT_DEV_PREVIEW && leaderboardState.loading}
+        error={!IS_EXPLICIT_DEV_PREVIEW ? leaderboardState.error : ''}
+        onRetry={!IS_EXPLICIT_DEV_PREVIEW ? leaderboardState.refresh : null}
         isPreview={IS_EXPLICIT_DEV_PREVIEW}
       />
 

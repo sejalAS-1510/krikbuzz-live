@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import Ball from '../../models/Ball.js';
 import BallArchive from '../../models/BallArchive.js';
 import Match from '../../models/Match.js';
@@ -11,6 +12,27 @@ import {
   PREDICTION_POINTS,
   PREDICTION_STATUS,
 } from './predictionScoring.js';
+
+const settlementEvents = new EventEmitter();
+
+/**
+ * Subscribe to post-settlement notifications (used by WebSocket gateway without
+ * introducing circular imports or placing side effects inside transactions).
+ */
+export const onPredictionsSettled = (listener) => {
+  settlementEvents.on('settled', listener);
+  return () => settlementEvents.off('settled', listener);
+};
+
+const emitSettlementEvent = (payload) => {
+  for (const listener of settlementEvents.listeners('settled')) {
+    try {
+      listener(payload);
+    } catch (error) {
+      console.warn('[Predictions] Settlement listener error:', error?.message || 'Unknown error');
+    }
+  }
+};
 
 /**
  * Settles all pending predictions for one completed (or mid-over ended) over
@@ -135,6 +157,25 @@ export const settlePredictionsForDelivery = async (committed) => {
     voidedCount = voidResult.voidedCount;
   }
 
+  if (settledCount > 0 || voidedCount > 0) {
+    emitSettlementEvent({
+      matchId: ball.matchId,
+      cycleId: ball.cycleId,
+      innings: ball.inningsNumber,
+      over: ball.overNumber,
+      settledCount,
+      voidedCount,
+      settledOvers: [
+        {
+          matchId: ball.matchId,
+          cycleId: ball.cycleId,
+          innings: ball.inningsNumber,
+          over: ball.overNumber,
+        },
+      ],
+    });
+  }
+
   return {
     settledCount,
     voidedCount,
@@ -221,6 +262,8 @@ export const recoverPendingPredictions = async (matchId = null) => {
 
   let settledCount = 0;
   let voidedCount = 0;
+  const settledOvers = [];
+  const matchDeltas = new Map();
 
   for (const group of pendingGroups) {
     const { matchId: gMatchId, cycleId, innings, over } = group._id;
@@ -270,6 +313,17 @@ export const recoverPendingPredictions = async (matchId = null) => {
         settledAt,
       });
       settledCount += res.settledCount;
+      if (res.settledCount > 0) {
+        settledOvers.push({ matchId: gMatchId, cycleId, innings, over });
+        const prev = matchDeltas.get(gMatchId) || {
+          settledCount: 0,
+          voidedCount: 0,
+          settledOvers: [],
+        };
+        prev.settledCount += res.settledCount;
+        prev.settledOvers.push({ matchId: gMatchId, cycleId, innings, over });
+        matchDeltas.set(gMatchId, prev);
+      }
     } else if (isInningsCompleted) {
       const res = await voidUnstartedOvers({
         matchId: gMatchId,
@@ -279,12 +333,37 @@ export const recoverPendingPredictions = async (matchId = null) => {
         settledAt,
       });
       voidedCount += res.voidedCount;
+      if (res.voidedCount > 0) {
+        settledOvers.push({ matchId: gMatchId, cycleId, innings, over });
+        const prev = matchDeltas.get(gMatchId) || {
+          settledCount: 0,
+          voidedCount: 0,
+          settledOvers: [],
+        };
+        prev.voidedCount += res.voidedCount;
+        prev.settledOvers.push({ matchId: gMatchId, cycleId, innings, over });
+        matchDeltas.set(gMatchId, prev);
+      }
     }
+  }
+
+  for (const [mId, delta] of matchDeltas.entries()) {
+    const latest = delta.settledOvers[delta.settledOvers.length - 1];
+    emitSettlementEvent({
+      matchId: mId,
+      cycleId: latest.cycleId,
+      innings: latest.innings,
+      over: latest.over,
+      settledCount: delta.settledCount,
+      voidedCount: delta.voidedCount,
+      settledOvers: delta.settledOvers,
+    });
   }
 
   return {
     checkedGroups: pendingGroups.length,
     settledCount,
     voidedCount,
+    settledOvers,
   };
 };

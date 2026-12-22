@@ -47,6 +47,7 @@ export const usePredictions = ({
   token,
   isAuthenticated,
   connectionStatus,
+  lastSettlementEvent = null,
   enabled = true,
 }) => {
   const [predictions, setPredictions] = useState([]);
@@ -63,6 +64,7 @@ export const usePredictions = ({
   const matchRef = useRef(match);
   const prevCycleRef = useRef(match?.cycleId ?? null);
   const prevConnectionRef = useRef(connectionStatus);
+  const lastHandledSettlementAtRef = useRef(0);
 
   matchRef.current = match;
 
@@ -190,6 +192,24 @@ export const usePredictions = ({
     void loadPredictions();
     return undefined;
   }, [triggerKey, loadPredictions]);
+
+  // Refresh immediately on live predictions_settled WebSocket notifications
+  useEffect(() => {
+    if (
+      !enabled ||
+      !isAuthenticated ||
+      !token ||
+      !lastSettlementEvent ||
+      lastSettlementEvent.at <= lastHandledSettlementAtRef.current
+    ) {
+      return;
+    }
+    if (lastSettlementEvent.matchId && lastSettlementEvent.matchId !== matchId) {
+      return;
+    }
+    lastHandledSettlementAtRef.current = lastSettlementEvent.at;
+    void loadPredictions();
+  }, [enabled, isAuthenticated, token, lastSettlementEvent, matchId, loadPredictions]);
 
   // Refresh once when WebSocket recovers from offline/reconnecting
   useEffect(() => {

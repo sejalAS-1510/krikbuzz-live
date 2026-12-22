@@ -1,3 +1,4 @@
+import { getMatchLeaderboard } from '../services/predictions/leaderboardService.js';
 import {
   getUserMatchPredictions,
   submitPrediction,
@@ -33,6 +34,19 @@ export const getMyPredictions = async (req, res, next) => {
       userId: req.user.id,
     });
 
+    res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /api/matches/:id/leaderboard
+ * Public endpoint returning cumulative settled prediction rankings for a match.
+ */
+export const getLeaderboard = async (req, res, next) => {
+  try {
+    const result = await getMatchLeaderboard(req.params.id);
     res.status(200).json(result);
   } catch (error) {
     next(error);

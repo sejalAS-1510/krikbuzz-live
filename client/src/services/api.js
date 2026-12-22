@@ -96,6 +96,9 @@ export const fetchMatchSnapshot = (matchId = 'demo', { signal } = {}) =>
 export const fetchMatchBallsSince = (matchId = 'demo', since = 0, { signal } = {}) =>
   apiRequest(`/api/matches/${encodeURIComponent(matchId)}/balls?since=${since}`, { signal });
 
+export const fetchMatchLeaderboard = (matchId = 'demo', { signal } = {}) =>
+  apiRequest(`/api/matches/${encodeURIComponent(matchId)}/leaderboard`, { signal });
+
 export const fetchMyPredictions = (matchId = 'demo', token, { signal } = {}) =>
   apiRequest(`/api/matches/${encodeURIComponent(matchId)}/predictions/me`, {
     token,
