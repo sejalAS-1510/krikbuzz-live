@@ -24,6 +24,7 @@ import LoadingSkeleton from '../components/common/LoadingSkeleton.jsx';
 import ErrorState from '../components/common/ErrorState.jsx';
 import { useAuth } from '../hooks/useAuth.js';
 import { useLiveMatch } from '../hooks/useLiveMatch.js';
+import { usePredictions } from '../hooks/usePredictions.js';
 
 const IS_EXPLICIT_DEV_PREVIEW =
   import.meta.env.DEV &&
@@ -67,7 +68,7 @@ function useIsDesktop() {
 }
 
 export default function MatchCentrePage() {
-  const { isAuthenticated, sessionError, retrySession, logout } = useAuth();
+  const { isAuthenticated, token, sessionError, retrySession, logout } = useAuth();
   const isDesktop = useIsDesktop();
   const [searchParams, setSearchParams] = useSearchParams();
   const [desktopTab, setDesktopTab] = useState('commentary');
@@ -196,6 +197,15 @@ export default function MatchCentrePage() {
       ? 'offline'
       : 'live'
     : live.connectionStatus;
+
+  const predictionState = usePredictions({
+    matchId: 'demo',
+    match: activeMatch,
+    token,
+    isAuthenticated,
+    connectionStatus,
+    enabled: !IS_EXPLICIT_DEV_PREVIEW,
+  });
   const isDisconnected =
     Boolean(activeMatch) &&
     (connectionStatus === 'offline' || connectionStatus === 'reconnecting');
@@ -494,7 +504,8 @@ export default function MatchCentrePage() {
               <aside className="min-w-0 space-y-5" aria-label="Match sidebar">
                 <PredictionCard
                   match={activeMatch}
-                  available={IS_EXPLICIT_DEV_PREVIEW}
+                  previewMode={IS_EXPLICIT_DEV_PREVIEW}
+                  predictionState={predictionState}
                   onOpenLeaderboard={() => setLeaderboardOpen(true)}
                 />
                 <EngagementPanel
@@ -548,7 +559,8 @@ export default function MatchCentrePage() {
             {mobileTab === 'predict' && (
               <PredictionCard
                 match={activeMatch}
-                available={IS_EXPLICIT_DEV_PREVIEW}
+                previewMode={IS_EXPLICIT_DEV_PREVIEW}
+                predictionState={predictionState}
                 onOpenLeaderboard={() => setLeaderboardOpen(true)}
                 prominentLeaderboard
               />
