@@ -284,3 +284,11 @@ In order of likely failure on the current single-instance architecture:
 - **Data flow & privacy:** Activates `SpeechRecognition` / `webkitSpeechRecognition` only after explicit click. Stores zero audio and transmits zero raw audio to the backend — only finalized transcript text reaches `POST /api/matches/:id/ask`. Note that browser recognition may use the vendor's cloud service (not guaranteed local-only).
 - **Pronunciation & UX:** Speaks answers via `speechSynthesis` **only** for voice-submitted questions (`"84/2"` → `"84 for 2"`, `"3.4 overs"` → `"3 point 4 overs"`, `"CRR"`/`"RRR"`/`"SR"`/`"WD"`/`"NB"`), leaving the displayed authoritative text untouched. Manual typing and suggestion chips never auto-speak. Unsupported browsers (e.g., Firefox) degrade cleanly to manual typing.
 - **PWA cache inclusion:** Built frontend assets are hashed automatically into `client/dist/sw.js` by `krikbuzzPwaPlugin`.
+
+---
+
+## 17. Web Push Notifications for Wickets (Bonus)
+
+- **Backend:** Optional `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT` (`env.js`), `PushSubscription` collection (unique `{ userId, matchId, endpoint }`, `{ matchId, userId }`, `{ endpoint }`), SSRF-safe HTTPS trusted-host allowlist (`pushValidation.js`), `/api/push/*` routes (`Cache-Control: no-store`, cross-user isolated unsubscribe), and `WicketPushService` (`wicketPushService.js`).
+- **Delivery flow:** Triggered strictly post-commit and post-WS-broadcast from `MatchSimulator` and admin `POST /api/matches/:id/simulate` only when `ball.isWicket === true`. Bounded concurrency (`5`), `TTL: 60s`, FIFO event dedup `(matchId, cycleId, seq)`, per-endpoint batch dedup, authoritative text only, automatic `404`/`410` cleanup, zero endpoint/key logging, full error isolation.
+- **Frontend & SW:** `client/sw.js` handles `push` (displaying authoritative wicket notification with `/icons/icon-192.png`) and `notificationclick` (focusing existing window or opening `/`). `usePushNotifications.js` + `NotificationBell.jsx` never request permission automatically, preserve state across reloads, handle unsupported/offline/denied/unconfigured states honestly, and clean up on logout via `cleanupPushOnLogout()`.
