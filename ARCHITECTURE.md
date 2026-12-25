@@ -6,58 +6,29 @@ Engineering documentation describing how Krikbuzz Live is structured, why key ch
 
 ```mermaid
 flowchart TD
-    Clients["Web & Mobile Browsers (React 19 + Vite + Tailwind v4)"]
+    A["Web and Mobile Client<br/>React + Tailwind CSS"]
 
-    subgraph Edge["Single Origin / DeployInn Reverse Proxy"]
-        HTTP["REST API (/api/*) & Static SPA (client/dist)"]
-        WS["Native WebSocket Gateway (/ws via ws)"]
+    subgraph B["Backend — Node.js + Express"]
+        C["REST API<br/>Authentication · Matches · Predictions · Chat"]
+        D["WebSocket Hub<br/>Live Updates · Reconnect · Replay"]
+        E["Match Simulator<br/>Scoring Engine · Prediction Settlement · Leaderboard"]
+        F["AI Services<br/>Commentary · Ask the Match · Moderation · Innings Summary"]
+        G["Wicket Notifications<br/>Web Push"]
     end
 
-    subgraph Server["Node.js 24 + Express + http.createServer"]
-        Auth["Auth & RBAC (bcrypt + HS256 JWT)"]
-        MatchAPI["Match, Replay, Prediction, Chat, Ask & Push Controllers"]
-        Sim["MatchSimulator (drift-aware, 2500ms)"]
-        Engine["Pure Cricket Scoring Engine (T5)"]
-        WSHub["Room Fan-out, Replay Handoff & Heartbeat"]
-        Settle["Async Prediction Settlement & Leaderboard"]
-        CommWorker["Async CommentaryWorker & Cache (v7)"]
-        SummaryWorker["Async InningsSummaryWorker (G2)"]
-        PushWorker["Async WicketPushService (VAPID)"]
-        ModService["Chat Moderation & Rolling 5/10s Limiter"]
-        AskService["Ask the Match Intent Parser + DB Answers"]
-    end
+    H[("MongoDB Atlas")]
+    I["Cloudflare Workers AI"]
+    J["Browser Push Services"]
 
-    subgraph Data["Persistence & External Services"]
-        Mongo["MongoDB Atlas Replica Set (krikbuzz_live)"]
-        CF["Cloudflare Workers AI (granite-4.0-h-micro)"]
-    end
-
-    Clients -->|"HTTPS REST"| HTTP
-    Clients <-->|"WSS /ws?matchId=demo&since=seq"| WS
-    HTTP --> Auth
-    HTTP --> MatchAPI
-    WS <--> WSHub
-    Sim --> Engine
-    Sim -->|"transactional persistDelivery()"| Mongo
-    Sim -->|"post-commit ball"| WSHub
-    Sim -->|"fire-and-forget"| CommWorker
-    Sim -->|"post-broadcast"| Settle
-    Sim -->|"post-broadcast (innings end)"| SummaryWorker
-    Sim -->|"post-broadcast (wicket)"| PushWorker
-    MatchAPI --> Mongo
-    MatchAPI --> ModService
-    MatchAPI --> AskService
-    ModService --> CF
-    AskService --> CF
-    CommWorker --> CF
-    CommWorker --> Mongo
-    CommWorker -->|"commentary"| WSHub
-    SummaryWorker --> CF
-    SummaryWorker --> Mongo
-    SummaryWorker -->|"innings_summary"| WSHub
-    Settle --> Mongo
-    Settle -->|"predictions_settled / leaderboard_update"| WSHub
-    WSHub -->|"snapshot replay"| Mongo
+    A <-->|HTTPS| C
+    A <-->|WebSocket| D
+    C --> F
+    E --> D
+    E --> F
+    E --> G
+    B --> H
+    F --> I
+    G --> J
 ```
 
 One Express server wrapped in `http.createServer` handles `/api/*`, the built React app (`client/dist`), and the native `ws` gateway on `/ws` over the same port. Same-origin hosting keeps deployment simple and avoids production CORS setup. App setup is separated from port binding and background workers so automated tests can import routes cleanly against an isolated in-memory replica set.
