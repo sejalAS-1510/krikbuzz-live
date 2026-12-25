@@ -240,7 +240,7 @@ describe('G2 — Persistence, Deduplication, Failure Isolation & Real-Time API/W
       const ids = [...userContent.matchAll(/^- ([a-z_]+):/gm)].map((m) => m[1]).slice(0, 3);
       return {
         text: JSON.stringify({
-          summary: 'A solid completed innings with steady scoring and disciplined bowling.',
+          summary: userContent.match(/^Summary option: (.+)$/m)[1],
           highlightIds: ids,
         }),
         usage: { promptTokens: 180, completionTokens: 50, totalTokens: 230 },
