@@ -13,7 +13,7 @@ Mobile-first real-time cricket match centre with an always-live T5 demo simulato
 | **M4** | Predictions (`0-5`, `6-10`, `11+`), first-ball locking, auto-settlement, leaderboard | Implemented |
 | **M5** | Persistent chat, `5/10s` rolling limiter (`429`), AI moderation (`422`/`503`), WS sync | Implemented |
 | **M6(a)** | Non-blocking AI commentary via versioned template cache (`v7`), WS patch | Implemented |
-| **M6(b)** | Grounded **Ask the Match** with LLM intent parsing and deterministic DB answers | Implemented |
+| **M6(b)** | Grounded **Ask the Match** (scores, chase, players, overs, wickets, boundaries, deterministic DB answers) | Implemented |
 | **M7** | Responsive UI (`320px`–`1440px`), loading/empty/error states, keyboard & ARIA basics | Implemented |
 | **G1** | Multi-instance WebSocket scaling with Redis Pub/Sub | Unimplemented |
 | **G2** | Non-blocking AI innings summary with 3 server-rendered highlights | Implemented |
@@ -71,7 +71,7 @@ npm run build
 npm audit --omit=dev
 ```
 
-**Latest verified results:** `185/185` tests passing across `24` files, clean production build, and `0` production audit vulnerabilities.
+**Latest verified results:** `192/192` tests passing across `24` files, clean production build, and `0` production audit vulnerabilities.
 
 ## Bonus Feature Testing
 
@@ -97,10 +97,10 @@ npm audit --omit=dev
 | Predictions & leaderboard | Built `Prediction` model, scoring/locking validation, transactional `predictionGuard` writes, idempotent settlement, cumulative leaderboard aggregation, and live UI updates. | Verified duplicate/race locking, extras/all-out/early-chase settlement, restart recovery, tie-breaking, and end-to-end live leaderboard pushes. |
 | Fan chat, rate limiting & moderation | Implemented `ChatMessage` persistence, rolling `5/10s` rate limiter (`429` + `Retry-After`), Cloudflare Workers AI moderation (`422`/`503`), and real-time chat UI. | Tested burst rate limits, spoofed-field stripping, match isolation, fail-closed moderation errors, and multi-tab E2E sync with mocked AI. |
 | AI commentary & innings summaries | Built the Cloudflare Workers AI client, non-blocking commentary worker with versioned sentence-template cache (`v7`), attribution checks, and `InningsSummary` (G2). | Verified validator regressions, retry/recovery behavior, `v6` live cache coverage script, and synthetic innings-summary fixtures (`--fixtures-only`). |
-| Ask the Match & grounding review | Implemented deterministic DB-backed Q&A with LLM intent parsing; ChatGPT-assisted source review guided targeted grounding fixes (pre-classification refusals, delivery-count bounds, `chase_status`-only rescue, exact summary claim options). | Added `groundingRegression.test.js`, inspected diffs on `askMatchService.js` and `inningsSummaryService.js`, and ran mocked-AI regression tests. |
+| Ask the Match & grounding review | Implemented deterministic DB-backed Q&A with LLM intent parsing (incl. previous bowler, over runs, last wicket, boundary leaders, wickets fallen); ChatGPT-assisted source review guided grounding fixes (pre-classification refusals, delivery-count bounds, `chase_status`-only rescue, exact summary claim options). | Added `groundingRegression.test.js` and expanded `askMatch.test.js`, inspected diffs on `askMatchService.js`, `askController.js`, and `inningsSummaryService.js`, and ran mocked-AI regression tests. |
 | UI, accessibility & mobile UX | Built and refined the dark sports match centre, mobile bottom navigation, live animations, `prefers-reduced-motion`, keyboard tabs/radiogroup, modal focus traps, and 320px overflow fixes. | Inspected layouts in headless Chrome across `320px`–`1440px`, tested keyboard navigation and focus restoration, and verified zero console errors. |
 | Bonus features | Implemented the Offline Scorecard PWA (manifest, icons, production SW, public-only IndexedDB), Voice Ask (`en-IN` Web Speech API), and Web Push wicket alerts (`web-push`/VAPID). | Checked offline reload/reconnect in headless Chrome, tested mocked Web Speech and mocked `web-push` flows, and confirmed `0` prod audit vulnerabilities. |
-| Debugging, testing & production WS verification | Wrote unit, integration, contract, and verification scripts; analyzed latency outliers and ran read-only production WS verification (`50` clients, `3,500/3,500` frames, `10/10` reconnect recovery; latency limits documented separately). | Ran `npx --workspace=server vitest run --maxWorkers=2` (`185/185` across `24` files), `npm run build`, `npm audit --omit=dev`, and read-only production WSS checks. |
+| Debugging, testing & production WS verification | Wrote unit, integration, contract, and verification scripts; analyzed latency outliers and ran read-only production WS verification (`50` clients, `3,500/3,500` frames, `10/10` reconnect recovery; latency limits documented separately). | Ran `npx --workspace=server vitest run --maxWorkers=2` (`192/192` across `24` files), `npm run build`, `npm audit --omit=dev`, and read-only production WSS checks. |
 | Deployment & documentation | Created the multi-stage `Dockerfile`, `.dockerignore`, and `.deployinnignore`, audited secrets and repo hygiene, and streamlined `README.md` and `ARCHITECTURE.md` (with ChatGPT/AI-assisted walkthrough study notes outside the repo). | Confirmed Docker build/non-root startup, ran secret scans across tracked files and Git history, checked links, `git diff --check`, and `git status --short`. |
 
 </details>

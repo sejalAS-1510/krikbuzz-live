@@ -114,10 +114,7 @@ describe('Ask the Match REST API (M6b) — Contract, Grounding & Refusals', () =
     expect(wktRes.body.answer).toContain('1 wicket');
     expect(wktRes.body.answer).toContain('Mayank Chauhan');
 
-    // Extras & boundaries
-    mockRunCloudflareAI.mockResolvedValueOnce({
-      text: '{"intent":"extras","player":null,"innings":null}',
-    });
+    // Extras resolves deterministically without consuming an AI call
     const extrasRes = await request(app)
       .post('/api/matches/demo/ask')
       .send({ question: 'How many extras?' });
@@ -131,10 +128,7 @@ describe('Ask the Match REST API (M6b) — Contract, Grounding & Refusals', () =
       .send({ question: 'How many boundaries?' });
     expect(boundRes.body.answer).toContain('2 (1 four, 1 six)');
 
-    // Recent deliveries reflect live balls
-    mockRunCloudflareAI.mockResolvedValueOnce({
-      text: '{"intent":"recent_deliveries","player":null,"innings":null}',
-    });
+    // Recent deliveries reflect live balls (resolved deterministically without AI call)
     const recentRes = await request(app)
       .post('/api/matches/demo/ask')
       .send({ question: 'Last few balls?' });
@@ -299,5 +293,333 @@ describe('Ask the Match REST API (M6b) — Contract, Grounding & Refusals', () =
       aiClient: vi.fn().mockResolvedValue({ text: '{"intent":"recent_deliveries"}' }),
     });
     expect(res.answer).toMatch(/No deliveries have been bowled yet/i);
+  });
+});
+
+describe('Ask the Match (M6b) — Task 33 expanded question coverage', () => {
+  const playSequence = async (outcomes) => {
+    const balls = [];
+    for (const outcome of outcomes) {
+      const { ball } = await persistDelivery(DEMO_MATCH_ID, outcome);
+      balls.push(ball);
+    }
+    return balls;
+  };
+
+  it('handles pre-match and first-over empty states cleanly without inventing stats', async () => {
+    const cases = [
+      ['Who was the previous bowler?', '{"intent":"previous_bowler","player":null,"innings":null}', /no over has been completed/i],
+      ['How many runs were scored in the last over?', '{"intent":"last_over_runs","player":null,"innings":null}', /no over has been completed/i],
+      ['How many runs have been scored in the current over?', '{"intent":"current_over_runs","player":null,"innings":null}', /no deliveries have been bowled yet.*0 runs/i],
+      ['Who took the last wicket?', '{"intent":"last_wicket","player":null,"innings":null}', /no wickets have fallen/i],
+      ['Who hit the most sixes?', '{"intent":"most_sixes","player":null,"innings":null}', /no sixes have been hit/i],
+      ['Who hit the most fours?', '{"intent":"most_fours","player":null,"innings":null}', /no fours have been hit/i],
+      ['How many wickets have fallen?', '{"intent":"wickets_fallen","player":null,"innings":null}', /0 wickets have fallen/i],
+    ];
+
+    for (const [q, aiJson, pattern] of cases) {
+      mockRunCloudflareAI.mockResolvedValueOnce({ text: aiJson });
+      const res = await request(app).post('/api/matches/demo/ask').send({ question: q });
+      expect(res.status).toBe(200);
+      expect(Object.keys(res.body)).toEqual(['answer']);
+      expect(res.body.answer).toMatch(pattern);
+    }
+  });
+
+  it('distinguishes previous vs current bowler, last vs current over runs, and includes extras', async () => {
+    // Over 1: wide (1) + no-ball+4 (5) + dot + 1 + 2 + 1 + 1 + dot = 11 runs, 8 deliveries
+    await playSequence([
+      { type: 'wide' },
+      { type: 'no_ball', batRuns: 4 },
+      { type: 'dot' },
+      { type: 'runs', runs: 1 },
+      { type: 'runs', runs: 2 },
+      { type: 'runs', runs: 1 },
+      { type: 'runs', runs: 1 },
+      { type: 'dot' },
+    ]);
+    // Over 2 (current): wide (1) + 6 = 7 runs, 2 deliveries
+    await playSequence([
+      { type: 'wide' },
+      { type: 'runs', runs: 6 },
+    ]);
+
+    const matchDoc = await Match.findOne({ matchId: DEMO_MATCH_ID }).lean();
+    const prevBowlerId = matchDoc.state.currentInnings.lastCompletedOver.bowlerId;
+    const prevBowlerName = matchDoc.state.currentInnings.bowlingStats[prevBowlerId].name;
+    const curBowlerId = matchDoc.state.currentInnings.bowlerId;
+    const curBowlerName = matchDoc.state.currentInnings.bowlingStats[curBowlerId].name;
+    expect(prevBowlerId).not.toBe(curBowlerId);
+
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"previous_bowler","player":null,"innings":null}' });
+    const prevRes = await request(app).post('/api/matches/demo/ask').send({ question: 'Who bowled the last over?' });
+    expect(prevRes.body.answer).toContain(prevBowlerName);
+    expect(prevRes.body.answer).toContain('over 1');
+    expect(prevRes.body.answer).not.toContain(curBowlerName);
+
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"current_bowler","player":null,"innings":null}' });
+    const curBowlerRes = await request(app).post('/api/matches/demo/ask').send({ question: 'Who is bowling right now?' });
+    expect(curBowlerRes.body.answer).toContain(curBowlerName);
+
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"last_over_runs","player":null,"innings":null}' });
+    const lastOverRes = await request(app).post('/api/matches/demo/ask').send({ question: 'How many runs were scored in the last over?' });
+    expect(lastOverRes.body.answer).toContain('11 runs');
+    expect(lastOverRes.body.answer).toContain('over 1');
+    expect(lastOverRes.body.answer).toContain('8 deliveries');
+
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"current_over_runs","player":null,"innings":null}' });
+    const curOverRes = await request(app).post('/api/matches/demo/ask').send({ question: 'How many runs have been scored in the current over?' });
+    expect(curOverRes.body.answer).toContain('7 runs');
+    expect(curOverRes.body.answer).toContain('over 2');
+    expect(curOverRes.body.answer).toContain('2 deliveries');
+  });
+
+  it('finds the last wicket even when it occurred more than 12 deliveries ago and resolves fielder names', async () => {
+    const balls = await playSequence([
+      { type: 'wicket', dismissalType: 'caught', fielderId: 'del-01' },
+      ...Array.from({ length: 14 }, () => ({ type: 'runs', runs: 1 })),
+    ]);
+    const matchDoc = await Match.findOne({ matchId: DEMO_MATCH_ID }).lean();
+    const wkt = balls[0];
+    const outName = matchDoc.state.teams.MUM.players.find((p) => p.id === wkt.dismissal.batterId).name;
+    const bowlerName = matchDoc.state.teams.DEL.players.find((p) => p.id === wkt.dismissal.bowlerId).name;
+    const fielderName = matchDoc.state.teams.DEL.players.find((p) => p.id === 'del-01').name;
+
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"last_wicket","player":null,"innings":null}' });
+    const res1 = await request(app).post('/api/matches/demo/ask').send({ question: 'Who took the last wicket?' });
+    expect(res1.status).toBe(200);
+    expect(res1.body.answer).toContain(outName);
+    expect(res1.body.answer).toContain(`caught by ${fielderName}`);
+    expect(res1.body.answer).toContain(`off ${bowlerName}`);
+
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"last_wicket","player":null,"innings":null}' });
+    const res2 = await request(app).post('/api/matches/demo/ask').send({ question: 'Who was dismissed last?' });
+    expect(res2.body.answer).toContain(outName);
+    expect(res2.body.answer).toContain('0.1 ov');
+
+    // Explicit innings 2 not started yet
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"last_wicket","player":null,"innings":2}' });
+    const inn2 = await request(app).post('/api/matches/demo/ask').send({ question: 'Who took the last wicket in the second innings?' });
+    expect(inn2.body.answer).toMatch(/Innings 2 has not started yet/i);
+  });
+
+  it('handles boundary leader ties, single leaders, zero boundaries, and total wickets across innings', async () => {
+    const matchDoc = await Match.findOne({ matchId: DEMO_MATCH_ID }).lean();
+    // Tied sixes and single four leader
+    matchDoc.state.currentInnings.battingStats['mum-01'].sixes = 2;
+    matchDoc.state.currentInnings.battingStats['mum-02'].sixes = 2;
+    matchDoc.state.currentInnings.battingStats['mum-01'].fours = 3;
+    matchDoc.state.currentInnings.battingStats['mum-02'].fours = 1;
+
+    const sixTie = buildDeterministicAnswer({ intent: 'most_sixes' }, matchDoc);
+    expect(sixTie).toContain('Tied for the most sixes');
+    expect(sixTie).toContain('2 sixes');
+    expect(sixTie).toContain(matchDoc.state.currentInnings.battingStats['mum-01'].name);
+    expect(sixTie).toContain(matchDoc.state.currentInnings.battingStats['mum-02'].name);
+
+    const fourLead = buildDeterministicAnswer({ intent: 'most_fours' }, matchDoc);
+    expect(fourLead).toContain('has hit the most fours');
+    expect(fourLead).toContain('3 fours');
+    expect(fourLead).toContain(matchDoc.state.currentInnings.battingStats['mum-01'].name);
+
+    // Zero boundaries
+    matchDoc.state.currentInnings.battingStats['mum-01'].fours = 0;
+    matchDoc.state.currentInnings.battingStats['mum-02'].fours = 0;
+    expect(buildDeterministicAnswer({ intent: 'most_fours' }, matchDoc)).toMatch(/No fours have been hit yet/i);
+
+    // Complete innings 1 with 1 wicket and enter innings 2 with 2 wickets
+    await playSequence([
+      { type: 'wicket', dismissalType: 'bowled' },
+      ...Array.from({ length: 29 }, () => ({ type: 'runs', runs: 1 })),
+      { type: 'wicket', dismissalType: 'bowled' },
+      { type: 'wicket', dismissalType: 'bowled' },
+    ]);
+
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"wickets_fallen","player":null,"innings":null}' });
+    const allWkts = await request(app).post('/api/matches/demo/ask').send({ question: 'How many wickets have fallen?' });
+    expect(allWkts.body.answer).toContain('3 wickets have fallen in this match');
+    expect(allWkts.body.answer).toContain('innings 1: 1');
+    expect(allWkts.body.answer).toContain('innings 2: 2');
+
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"wickets_fallen","player":null,"innings":1}' });
+    const inn1Wkts = await request(app).post('/api/matches/demo/ask').send({ question: 'How many wickets fell in the first innings?' });
+    expect(inn1Wkts.body.answer).toContain('1 wicket has fallen in innings 1');
+
+    // Innings transition: before innings 2 over 1 completes, previous bowler falls back to innings 1 last completed over
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"previous_bowler","player":null,"innings":null}' });
+    const transitionPrev = await request(app).post('/api/matches/demo/ask').send({ question: 'Who was the previous bowler?' });
+    expect(transitionPrev.body.answer).toContain('innings 1, over 5');
+
+    // Explicit innings 1 current_over_runs reports innings 1 completed
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"current_over_runs","player":null,"innings":1}' });
+    const doneInn1Over = await request(app).post('/api/matches/demo/ask').send({ question: 'Runs in the current over of innings 1?' });
+    expect(doneInn1Over.body.answer).toMatch(/Innings 1 is completed/i);
+  });
+
+  it('handles early chase completion and strict cycle rollover isolation', async () => {
+    // Finish innings 1 with 1 wicket + 29 singles (score 29, target 30)
+    await playSequence([
+      { type: 'wicket', dismissalType: 'bowled' },
+      ...Array.from({ length: 29 }, () => ({ type: 'runs', runs: 1 })),
+    ]);
+    // Finish innings 2 early in over 2 (4*6 + 2*1 = 26 in over 1, then 4 on over 2 ball 1 = 30)
+    await playSequence([
+      ...Array.from({ length: 4 }, () => ({ type: 'runs', runs: 6 })),
+      { type: 'runs', runs: 1 },
+      { type: 'runs', runs: 1 },
+      { type: 'runs', runs: 4 },
+    ]);
+
+    const doneDoc = await Match.findOne({ matchId: DEMO_MATCH_ID }).lean();
+    expect(doneDoc.status).toBe('completed');
+    // Match ended early in over 2 -> last completed over is innings 2 over 1 (26 runs)
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"last_over_runs","player":null,"innings":null}' });
+    const earlyLastOver = await request(app).post('/api/matches/demo/ask').send({ question: 'How many runs were scored in the last over?' });
+    expect(earlyLastOver.body.answer).toContain('26 runs');
+    expect(earlyLastOver.body.answer).toContain('innings 2, over 1');
+
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"current_over_runs","player":null,"innings":null}' });
+    const earlyCurOver = await request(app).post('/api/matches/demo/ask').send({ question: 'How many runs in the current over?' });
+    expect(earlyCurOver.body.answer).toMatch(/match is completed/i);
+    expect(earlyCurOver.body.answer).toContain('4 runs');
+
+    // Cycle rollover must never leak cycle 1's wicket or boundary leaders into cycle 2
+    await startNextCycle(DEMO_MATCH_ID, { autoArchive: false });
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"last_wicket","player":null,"innings":null}' });
+    const rolledWkt = await request(app).post('/api/matches/demo/ask').send({ question: 'Who took the last wicket?' });
+    expect(rolledWkt.body.answer).toMatch(/No wickets have fallen/i);
+
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"most_sixes","player":null,"innings":null}' });
+    const rolledSixes = await request(app).post('/api/matches/demo/ask').send({ question: 'Who hit the most sixes?' });
+    expect(rolledSixes.body.answer).toMatch(/No sixes have been hit/i);
+  });
+
+  it('classifies paraphrases via deterministic fallback on AI failure/malformed JSON and preserves Task 29 refusals', async () => {
+    await playSequence([
+      { type: 'wicket', dismissalType: 'bowled' },
+      { type: 'runs', runs: 4 },
+      { type: 'runs', runs: 6 },
+      { type: 'dot' },
+      { type: 'dot' },
+      { type: 'runs', runs: 2 },
+      { type: 'runs', runs: 1 },
+    ]);
+
+    const paraphrases = [
+      ['Who was the previous bowler?', /Previous bowler/i],
+      ['Who bowled the last over?', /Previous bowler/i],
+      ['Who took the last wicket?', /Last wicket/i],
+      ['Who was dismissed last?', /Last wicket/i],
+      ['How many runs were scored in the last over?', /12 runs were scored in the last completed over/i],
+      ['How many runs have been scored in the current over?', /1 run has been scored in the current over/i],
+      ['Who hit the most sixes?', /most sixes/i],
+      ['Who hit the most fours?', /most fours/i],
+      ['How many wickets have fallen?', /1 wicket has fallen/i],
+    ];
+
+    for (const [q, expected] of paraphrases) {
+      mockRunCloudflareAI.mockRejectedValueOnce(new Error('provider timeout'));
+      const res = await request(app).post('/api/matches/demo/ask').send({ question: q });
+      expect(res.status).toBe(200);
+      expect(res.body.answer).toMatch(expected);
+    }
+
+    // Malformed JSON still falls back safely
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: 'not valid json' });
+    const malformed = await request(app).post('/api/matches/demo/ask').send({ question: 'Who bowled the last over?' });
+    expect(malformed.status).toBe(200);
+    expect(malformed.body.answer).toMatch(/Previous bowler/i);
+
+    // Speculative/temporal questions remain refused BEFORE calling AI
+    mockRunCloudflareAI.mockReset();
+    for (const q of [
+      'How many sixes will be hit next over?',
+      'Who bowled the last over in the previous match?',
+      'Who will take the next wicket?',
+    ]) {
+      const res = await request(app).post('/api/matches/demo/ask').send({ question: q });
+      expect(res.status).toBe(200);
+      expect(res.body.answer).toMatch(/can only answer/i);
+    }
+    expect(mockRunCloudflareAI).not.toHaveBeenCalled();
+
+    // LLM returning "unsupported" on non-chase intent does NOT get over-rescued (preserves Task 29 guardrail)
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"unsupported","player":null,"innings":null}' });
+    const overRefused = await request(app).post('/api/matches/demo/ask').send({ question: 'Who hit the most sixes?' });
+    expect(overRefused.body.answer).toMatch(/can only answer/i);
+
+    // Explicit delivery-count listing remains intact
+    const countRes = await request(app).post('/api/matches/demo/ask').send({ question: 'Show the last 2 balls' });
+    expect(countRes.status).toBe(200);
+    expect(countRes.body.answer).toMatch(/^Last 2 deliveries:/);
+  });
+
+  it('deterministically resolves explicit target, extras, and recent delivery questions even if AI would misclassify or refuse (Task 33.1)', async () => {
+    // Over 1: 4, 6, wide (1), 1, bowled, 2 -> 14 runs, 1 wide, 6 balls
+    await playSequence([
+      { type: 'runs', runs: 4 },
+      { type: 'runs', runs: 6 },
+      { type: 'wide' },
+      { type: 'runs', runs: 1 },
+      { type: 'wicket', dismissalType: 'bowled' },
+      { type: 'runs', runs: 2 },
+    ]);
+
+    // First innings: target not set yet (even if AI would wrongly return match_result)
+    mockRunCloudflareAI.mockResolvedValue({ text: '{"intent":"match_result","player":null,"innings":null}' });
+    const inn1Target = await request(app).post('/api/matches/demo/ask').send({ question: 'What is the target?' });
+    expect(inn1Target.status).toBe(200);
+    expect(inn1Target.body.answer).toMatch(/target has not been set yet/i);
+    expect(mockRunCloudflareAI).not.toHaveBeenCalled();
+
+    // Extras & recent delivery paraphrases resolve cleanly without hitting AI
+    mockRunCloudflareAI.mockResolvedValue({ text: '{"intent":"unsupported","player":null,"innings":null}' });
+    for (const q of ['How many extras have been conceded?', 'Total extras so far?', 'Extras in the first innings?']) {
+      const res = await request(app).post('/api/matches/demo/ask').send({ question: q });
+      expect(res.status).toBe(200);
+      expect(res.body.answer).toContain('1 (1 wide, 0 no-balls)');
+    }
+    for (const q of ['Show me the last few balls', 'recent balls', 'recent deliveries']) {
+      const res = await request(app).post('/api/matches/demo/ask').send({ question: q });
+      expect(res.status).toBe(200);
+      expect(res.body.answer).toMatch(/^Last 6 deliveries:/);
+      expect(res.body.answer).toContain('WD');
+      expect(res.body.answer).toContain('bowled');
+    }
+    // Explicit delivery bounds remain enforced
+    const tooMany = await request(app).post('/api/matches/demo/ask').send({ question: 'Show the last 12 balls' });
+    expect(tooMany.status).toBe(200);
+    expect(tooMany.body.answer).toMatch(/unavailable/i);
+    expect(mockRunCloudflareAI).not.toHaveBeenCalled();
+
+    // Unsupported/speculative/historical variations stay refused by the guard BEFORE deterministic matching
+    for (const q of [
+      'How many extras will be conceded next over?',
+      'What was the target in the previous match?',
+      'Show me the last few balls yesterday',
+    ]) {
+      const res = await request(app).post('/api/matches/demo/ask').send({ question: q });
+      expect(res.status).toBe(200);
+      expect(res.body.answer).toMatch(/can only answer/i);
+    }
+    expect(mockRunCloudflareAI).not.toHaveBeenCalled();
+
+    // Second innings: "What is the target?" routes to chase_status with exact "target of N" (never match_result)
+    for (let i = 0; i < 25; i += 1) {
+      await persistDelivery(DEMO_MATCH_ID, { type: 'runs', runs: 2 });
+    }
+    mockRunCloudflareAI.mockResolvedValue({ text: '{"intent":"match_result","player":null,"innings":null}' });
+    const inn2Target = await request(app).post('/api/matches/demo/ask').send({ question: 'What is the target?' });
+    expect(inn2Target.status).toBe(200);
+    expect(inn2Target.body.answer).toContain('target of 65');
+    expect(inn2Target.body.answer).toContain('RRR');
+    expect(mockRunCloudflareAI).not.toHaveBeenCalled();
+
+    // Unrelated non-target question still uses AI classification (LLM NOT bypassed globally)
+    mockRunCloudflareAI.mockResolvedValueOnce({ text: '{"intent":"teams","player":null,"innings":null}' });
+    const teamsRes = await request(app).post('/api/matches/demo/ask').send({ question: 'Which franchises are competing?' });
+    expect(teamsRes.status).toBe(200);
+    expect(teamsRes.body.answer).toContain('Mumbai Mavericks');
+    expect(mockRunCloudflareAI).toHaveBeenCalledTimes(1);
   });
 });
