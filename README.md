@@ -1,287 +1,127 @@
 # Krikbuzz Live
 
-A mobile-first, real-time cricket match centre featuring a continuous T5 demo match simulator, native WebSocket delivery fan-out with ordered reconnect replay, over-run predictions and live leaderboard, rate-limited and AI-moderated fan chat, non-blocking AI commentary, and grounded **Ask the Match** Q&A.
+A mobile-first, real-time cricket match centre featuring an always-live T5 demo match simulator, native WebSocket delivery fan-out with ordered reconnect replay, over-run predictions with a cumulative leaderboard, rate-limited and AI-moderated fan chat, non-blocking AI commentary, and grounded **Ask the Match** Q&A.
 
 - **Live Deployment:** https://krikbuzz-live-2.deployinn.com
 - **Architecture Walkthrough:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
-## Implemented Features (M1–M7)
+## Feature Status
 
 | Requirement | Capability | Status |
 | --- | --- | --- |
-| **M1** | Auth & RBAC (`signup`, `login`, `me`, HS256 JWT, `bcrypt` 12 rounds, server-enforced `fan`/`admin`, admin CLI) | Implemented & tested |
-| **M2** | Always-live `demo` T5 simulator (`2500ms` cadence), deterministic scoring engine, persistent `Match` & `Ball` with strictly increasing `seq`, lossless `BallArchive` gzip storage, continuous cycles | Implemented & tested |
-| **M3** | Native `/ws?matchId=<id>&since=<seq>` fan-out (`type: "ball"`), single-serialization broadcast, two-mode `partial`/`full` live payloads, ordered hot+archived replay before live handoff, gap backfill | Implemented & tested (see production WS benchmark notes below) |
-| **M4** | Over-run predictions (`0-5`, `6-10`, `11+`), transactional first-delivery locking (including wides/no-balls), idempotent automatic settlement (`10`/`3`/`0` pts), cumulative live leaderboard + WS updates | Implemented & tested |
-| **M5** | Persistent fan chat (latest 50 chronological), rolling `5` msgs / `10s` per-user rate limiter (`429` + `Retry-After`), Cloudflare Workers AI moderation (`422` block / `503` fail-closed), real-time WS broadcast | Implemented & tested (mocked AI in automated suite; manual live check script included) |
-| **M6(a)** | Non-blocking AI commentary (`@cf/ibm-granite/granite-4.0-h-micro`) via versioned semantic sentence-template cache (`v7`), strict grounding & player-attribution checks, hot/archive persistence, WS `commentary` patch | Implemented & verified (live `v6` passed `28/28` signatures; final `v7` attribution fix verified with mocked AI) |
-| **M6(b)** | Grounded **Ask the Match** (`POST /api/matches/:id/ask` → `{"answer":"..."}`): LLM intent classification paired with deterministic MongoDB stats, chase/tie/cycle support, explicit refusals for unsupported/speculative queries | Implemented & tested (mocked AI in automated suite; manual live check script included) |
-| **M7** | Mobile-first responsive UI (320px–1920px), fixed mobile bottom navigation, loading/empty/error states, keyboard-accessible tabs/radiogroup/modal focus trap, screen-reader hygiene, `prefers-reduced-motion` | Implemented & verified |
-| **Bonus** | **Offline Scorecard PWA:** Web app manifest, 192/512/maskable PNG icons, versioned app-shell service worker (production-only), bounded public-only IndexedDB scorecard persistence, offline UX & reconnect recovery | Implemented & verified |
-| **Bonus** | **Voice Ask the Match:** Browser-native Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`, `en-IN`) + `speechSynthesis` reply playback with natural cricket pronunciation, stop/cancel/replay controls, full offline/permission/unsupported fallback | Implemented & verified (mocked speech APIs; real-mic test manual) |
-| **Bonus** | **Web Push Notifications for Wickets:** Standard `web-push` (VAPID) + native `PushManager` / `Notification` / existing SW (`push` + `notificationclick`), SSRF-safe endpoint allowlist, deduplicated non-blocking dispatch, auto-cleanup on `404`/`410` | Implemented & tested (mocked `web-push`; real browser push test manual) |
-| **G2** | **AI Innings Summary (3 Highlights):** Non-blocking Cloudflare Workers AI summary with strictly 3 server-rendered authoritative highlights per completed innings, persisted in MongoDB, broadcast via `innings_summary` WS event, previous-match 2nd-innings summary preserved across auto-looping | Implemented & tested (mocked AI; manual live check script included) |
+| **M1** | Auth & RBAC (`signup`, `login`, `me`, HS256 JWT, `bcrypt`, server-enforced `fan`/`admin`, admin CLI) | Implemented |
+| **M2** | Always-live `demo` T5 simulator (`2500ms` cadence), deterministic scoring, persistent `Match` & `Ball` with monotonic `seq`, lossless `BallArchive` gzip storage | Implemented |
+| **M3** | Native `/ws?matchId=<id>&since=<seq>` fan-out (`type: "ball"`), `partial`/`transition` live payloads, stateless ordered hot+archive replay, gap backfill | Implemented (see [ARCHITECTURE.md](ARCHITECTURE.md#10-latest-production-websocket-benchmark)) |
+| **M4** | Over-run predictions (`0-5`, `6-10`, `11+`), transactional first-delivery locking, idempotent settlement (`10`/`3`/`0` pts), live leaderboard | Implemented |
+| **M5** | Persistent fan chat (latest 50 chronological), rolling `5` msgs / `10s` limiter (`429` + `Retry-After`), AI moderation (`422` block / `503` fail-closed), WS broadcast | Implemented |
+| **M6(a)** | Non-blocking AI commentary (`@cf/ibm-granite/granite-4.0-h-micro`), versioned template cache (`v7`), strict grounding & attribution checks, WS `commentary` patch | Implemented |
+| **M6(b)** | Grounded **Ask the Match** (`POST /api/matches/:id/ask` → `{"answer":"..."}`), LLM intent parser + deterministic MongoDB answers, pre-classification refusals | Implemented |
+| **M7** | Mobile-first responsive UI (`320px`–`1440px`), bottom nav, loading/empty/error states, keyboard-accessible tabs/radiogroup/modal focus trap, `prefers-reduced-motion` | Implemented |
+| **G1** | Horizontal WebSocket scaling across 2 instances with Redis Pub/Sub | **Unimplemented** |
+| **G2** | Non-blocking AI innings summary with exactly 3 server-rendered authoritative highlights per completed innings (`innings_summary` WS + `previousMatchSummary`) | Implemented |
+| **Bonus 1** | **Offline Scorecard PWA** — manifest, PNG icons, production-only service worker, bounded public-only IndexedDB scorecard persistence | Implemented |
+| **Bonus 2** | **Voice Ask the Match** — browser-native Web Speech API (`en-IN`) input + `speechSynthesis` reply playback with cricket pronunciation | Implemented |
+| **Bonus 3** | **Web Push Notifications for Wickets** — `web-push` (VAPID), SSRF-safe allowlist, deduplicated post-broadcast dispatch, `404`/`410` cleanup | Implemented |
 
 ## Tech Stack
 
-- **Frontend:** React 19, Vite 6, Tailwind CSS v4, React Router 7, Lucide React, locally bundled `@fontsource-variable/inter`
-- **Backend:** Node.js (`^22.12.0 || ^24.0.0 || >=26.0.0`, ES Modules), Express 4, Helmet, CORS, native `ws` WebSocket server
-- **Database:** MongoDB Atlas (Mongoose 9) with replica-set transactions
+- **Frontend:** React 19, Vite 6, Tailwind CSS v4, React Router 7, Lucide React, local `@fontsource-variable/inter`
+- **Backend:** Node.js (`^22.12.0 || ^24.0.0 || >=26.0.0`, ES Modules), Express 4, Helmet, CORS, native `ws`, `web-push`
+- **Database:** MongoDB Atlas (Mongoose 9) with replica-set transactions (`krikbuzz_live`)
 - **AI Provider:** Cloudflare Workers AI via native `fetch` (`@cf/ibm-granite/granite-4.0-h-micro`)
-- **Testing:** Vitest 5, Supertest, `mongodb-memory-server` (`MongoMemoryReplSet` 8.0.15)
-- **Container & Deployment:** Multi-stage `Dockerfile` (`node:24-bookworm-slim`, non-root `node` user)
-
-## Architecture Overview
-
-A single Express HTTP server serves the REST API (`/api/*`), attaches the native WebSocket gateway (`/ws`), runs the lease-fenced `MatchSimulator`, and serves the built React SPA (`client/dist`) in production for same-origin deployment.
-
-- **Delivery pipeline:** `MatchSimulator` (or admin simulate) → deterministic scoring engine → MongoDB transaction (`Match` + `Ball`, optimistic `{ _id, cycleId, lastSeq }` guard) → post-commit `wsGateway.broadcastBall()` → non-blocking prediction settlement & AI commentary worker.
-- **Storage optimisation:** Keeps the current and immediately previous match cycles as hot `Ball` documents and atomically compresses older completed cycles into `BallArchive` (`gzip-json-v1`). `GET /api/matches/:id/balls?since=<seq>` and WS replay seamlessly stream both archived and hot deliveries in ascending `seq` order.
-
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the full system diagram, all 9 Mongoose models and indexes, concurrency/replay invariants, storage projection, and scaling plan.
-
-### Repository Layout
-
-```text
-krikbuzz-live/
-├── client/                  # React 19 + Vite + Tailwind v4 SPA
-│   └── src/
-│       ├── components/      # Scoreboard, Commentary, Scorecard, Predictions, Chat, AskMatch, Layout
-│       ├── context/         # AuthContext (sessionStorage JWT)
-│       ├── hooks/           # useLiveMatch, usePredictions, useLeaderboard, useChat, useIsDesktop
-│       ├── mocks/           # Dev-only fixture data (?preview=mock; excluded from prod bundle)
-│       ├── pages/           # MatchCentrePage, LoginPage, SignupPage
-│       └── services/        # Fetch API & WebSocket URL helpers
-├── server/                  # Express + Mongoose + ws backend
-│   ├── .env.example         # Environment variable template (empty secret placeholders)
-│   ├── src/
-│   │   ├── config/          # env validation & MongoDB connection
-│   │   ├── controllers/     # REST controllers (auth, match, prediction, chat, ask)
-│   │   ├── middleware/      # authenticate, requireRole, centralized error handler
-│   │   ├── models/          # User, Match, Ball, BallArchive, SimulatorLease, Prediction, ChatMessage, CommentaryJob, CommentaryCache
-│   │   ├── routes/          # authRoutes, matchRoutes
-│   │   ├── scripts/         # createAdmin, WS load/production verifiers, manual AI verifiers
-│   │   ├── services/        # cricket engine, persistence, archive, simulator, predictions, chat, ai
-│   │   └── websocket/       # wsServer & partial/full payload builders
-│   └── tests/               # 19 Vitest test files (unit, integration, WS, contract)
-├── Dockerfile               # Multi-stage production container
-├── .dockerignore
-├── ARCHITECTURE.md
-└── package.json             # npm workspaces root
-```
+- **Testing & Deployment:** Vitest 5, Supertest, `mongodb-memory-server` (`MongoMemoryReplSet`), multi-stage `Dockerfile` (`node:24-bookworm-slim`)
 
 ## Local Setup
 
 ### Prerequisites
 
-- **Node.js:** `^22.12.0 || ^24.0.0 || >=26.0.0` (verified on `v24.12.0`)
-- **npm:** bundled with Node.js (uses npm workspaces)
-- **MongoDB:** A **replica set** is required (Atlas M0+ or a local single-node replica set), because delivery persistence, cycle transitions, ball archival, and race-safe prediction locking rely on multi-document MongoDB transactions. Automated tests spin up an isolated `MongoMemoryReplSet` automatically and never touch Atlas.
+- Node.js `^22.12.0 || ^24.0.0 || >=26.0.0` and npm (workspaces)
+- A **MongoDB replica set** (Atlas M0+ or local single-node replica set) for multi-document transactions. Automated tests start an isolated `MongoMemoryReplSet` automatically.
 
-### Installation & Environment Configuration
-
-1. Install dependencies from the repository root:
-
-   ```bash
-   npm install
-   ```
-
-2. Copy [server/.env.example](server/.env.example) to `server/.env` and fill in your local/cloud values (never commit `server/.env`):
-
-   | Variable | Required | Default | Purpose |
-   | --- | --- | --- | --- |
-   | `PORT` | No | `5000` (`8080` in Docker) | HTTP + WebSocket listen port |
-   | `NODE_ENV` | No | `development` | `production` enforces required secrets and serves `client/dist` |
-   | `MONGODB_URI` | Prod | — | MongoDB replica-set connection string (`krikbuzz_live` DB) |
-   | `JWT_SECRET` | Prod | — | HS256 signing secret (strong random value) |
-   | `JWT_EXPIRES_IN` | No | `7d` | Token lifetime |
-   | `CLIENT_URL` | No | `http://localhost:5173` | Allowed CORS origin in development (same-origin in prod) |
-   | `SIMULATOR_ENABLED` | No | `true` | Enables automatic `demo` match simulation |
-   | `SIMULATOR_INTERVAL_MS` | No | `2500` | Target milliseconds between deliveries |
-   | `CLOUDFLARE_ACCOUNT_ID` | For AI | — | Cloudflare account ID for Workers AI |
-   | `CLOUDFLARE_API_TOKEN` | For AI | — | Cloudflare API token for Workers AI |
-   | `CLOUDFLARE_AI_MODEL` | No | `@cf/ibm-granite/granite-4.0-h-micro` | Workers AI model slug |
-   | `AI_COMMENTARY_ENABLED` | No | `true` | Enables non-blocking commentary worker |
-   | `AI_COMMENTARY_CONCURRENCY` | No | `2` | Max concurrent background commentary jobs |
-   | `AI_COMMENTARY_MAX_RETRIES` | No | `2` | Max retry attempts per commentary job |
-   | `AI_COMMENTARY_TIMEOUT_MS` | No | `20000` | Per-call timeout for background commentary generation |
-   | `VAPID_PUBLIC_KEY` | For Push | — | Optional Web Push VAPID public key (safe to expose via `/api/push/public-key`) |
-   | `VAPID_PRIVATE_KEY` | For Push | — | Optional Web Push VAPID private key (server secret; never exposed) |
-   | `VAPID_SUBJECT` | For Push | — | Contact URI (`mailto:you@example.com` or `https://...`) for push services |
-
-   > `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` are used only when manually invoking `npm run create-admin`.
-
-### Commands
-
-Run from the repository root:
+### Install & Run
 
 ```bash
-npm run dev            # Start client (Vite :5173) and server (nodemon :5000) concurrently
-npm run dev:client     # Frontend dev server only (proxies /api and /ws to :5000)
-npm run dev:server     # Backend dev server only
-npm run build          # Production build -> client/dist
-npm start              # Production server (cross-env NODE_ENV=production node server/src/server.js)
-npm test               # Run all Vitest suites in server/tests/
-npm run create-admin   # Create an admin user via ADMIN_NAME / ADMIN_EMAIL / ADMIN_PASSWORD env vars
+npm install
+cp server/.env.example server/.env   # Fill in local values; never commit server/.env
+npm run dev                          # Vite (:5173) + Express/WS (:5000)
 ```
 
-### Evaluator Test Accounts
+Production commands:
 
-- **Fan account:** Use the **Sign up** page (or `POST /api/auth/signup`). Public signup always assigns the `fan` role regardless of any client-supplied role field.
-- **Public viewing:** The live scoreboard, commentary, scorecard, leaderboard, chat history, and **Ask the Match** all work without signing in.
-- **Admin account (for `POST /api/matches/:id/simulate`):** No default or seeded admin credentials exist in the repository or production startup. Provision one explicitly using the CLI script against your database:
+```bash
+npm run build                        # Build frontend into client/dist
+npm start                            # Start Express + WS + SPA server
+```
 
-  ```bash
-  # PowerShell example
+### Environment Configuration
+
+Copy [server/.env.example](server/.env.example) to `server/.env`. Key variables:
+
+- **Core:** `PORT`, `NODE_ENV`, `MONGODB_URI` *(required in prod)*, `JWT_SECRET` *(required in prod)*, `JWT_EXPIRES_IN`, `CLIENT_URL`
+- **Simulator:** `SIMULATOR_ENABLED` (`true`), `SIMULATOR_INTERVAL_MS` (`2500`)
+- **AI:** `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_AI_MODEL`, `AI_COMMENTARY_ENABLED`, `AI_COMMENTARY_CONCURRENCY`, `AI_COMMENTARY_MAX_RETRIES`, `AI_COMMENTARY_TIMEOUT_MS`
+- **Optional Web Push:** `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (generate locally with `npx web-push generate-vapid-keys`; missing keys do not break startup)
+- **Admin CLI only:** `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`
+
+## Evaluator Test Login
+
+- **Public viewing:** Live scoreboard, commentary, scorecard, leaderboard, chat history, and **Ask the Match** require no login.
+- **Fan account:** Register on `/signup` or via `POST /api/auth/signup`. Public signup always creates `role: "fan"`.
+- **Admin account (for `POST /api/matches/:id/simulate`):** No default/seeded admin exists. Provision one explicitly via CLI:
+
+  ```powershell
   $env:ADMIN_NAME="Evaluator Admin"; $env:ADMIN_EMAIL="admin@example.com"; $env:ADMIN_PASSWORD="StrongPassword123!"; npm run create-admin
   ```
 
 ## API & WebSocket Contract
 
-### REST Endpoints
-
-| Method | Path | Auth | Request Body / Query | Response |
-| --- | --- | --- | --- | --- |
-| `GET` | `/api/health` | Public | — | `200` exact `{"status":"ok"}` |
-| `POST` | `/api/auth/signup` | Public | `{ "email", "password", "name" }` | `201` `{ "token", "user" }` (`role: "fan"`) |
-| `POST` | `/api/auth/login` | Public | `{ "email", "password" }` | `200` `{ "token", "user" }` |
-| `GET` | `/api/auth/me` | Bearer JWT | — | `200` `{ "user" }` |
-| `GET` | `/api/matches` | Public | — | `200` list of matches (includes `demo`) |
-| `GET` | `/api/matches/:id` | Public | — | `200` authoritative match snapshot + `lastSeq` |
-| `GET` | `/api/matches/:id/balls` | Public | `?since=<seq>` | `200` `{ "balls": [...] }` (hot + archived, ascending `seq`) |
-| `GET` | `/api/matches/:id/summaries` | Public | — | `200` `{ "matchId", "cycleId", "summaries", "previousMatchSummary" }` |
-| `POST` | `/api/matches/:id/simulate` | Admin JWT | — | `200` simulated ball + updated state (`401`/`403` otherwise) |
-| `POST` | `/api/matches/:id/predictions` | Bearer JWT | `{ "innings", "over", "bucket" }` (`"0-5" \| "6-10" \| "11+"`) | `201` created prediction (`409` if locked/duplicate) |
-| `GET` | `/api/matches/:id/predictions/me` | Bearer JWT | — | `200` current user's predictions & eligibility |
-| `GET` | `/api/matches/:id/leaderboard` | Public | — | `200` ranked cumulative scores across cycles |
-| `GET` | `/api/matches/:id/chat` | Public | — | `200` `{ "messages": [...] }` (latest 50 chronological) |
-| `POST` | `/api/matches/:id/chat` | Bearer JWT | `{ "text" }` (1–300 trimmed chars) | `201` saved message; `422` AI-blocked; `429` + `Retry-After` rate-limited; `503` AI unavailable |
-| `POST` | `/api/matches/:id/ask` | Public | `{ "question" }` | `200` exact `{ "answer": "..." }` |
-
-Passwords, password hashes, emails (on public endpoints), tokens, and secret configuration are never returned by public APIs or WebSocket events.
-
-### WebSocket Contract
-
-- **Endpoint:** `/ws?matchId=demo&since=<seq>` (`ws://` locally, `wss://` in production; `since` defaults to `0`).
-- **Delivery messages:** Every ball frame is JSON containing `"type": "ball"` and a strictly increasing integer `"seq"`.
-- **Replay & live handoff:** On connection, the server registers the socket, snapshots the room sequence boundary, streams all missed deliveries after `since` (from `BallArchive` + `Ball`) in strict ascending `seq` order, drains any deliveries committed during replay without duplicates or gaps, and transitions seamlessly to live broadcasts.
-- **Payload modes:**
-  - Ordinary live balls send `stateScope: "partial"` with compact changed-state updates (`compactCurrentInnings`), omitting static `teams`, `config`, and `completedInnings`.
-  - Innings breaks, match completion, and `cycle_started` send `stateScope: "transition"` omitting static `teams`/`config`, untouched players, and duplicate `completedInnings` entries (`end of inn 1` sends compacted `completedInningsDelta` without `currentOverDeliveries`; `match complete` carries final innings once in `currentInnings` while preserving Final Over deliveries). Ball 1 of innings 2 uses `stateScope: "partial"`.
-  - Clients refresh `GET /api/matches/:id` automatically if static `teams`/`config` or prior `completedInnings` are missing.
-  - Replay frames omit live state snapshots so clients never confuse history with the current scoreboard.
-- **Other room events:** `cycle_started`, `predictions_settled`, `leaderboard_update`, `chat_message`, `commentary`, and `innings_summary` are delivered on the same room without affecting ball `seq` monotonicity or live ball payload sizes.
-
-## Core Behaviour
-
-### Continuous Simulator
-- Automatically initializes or resumes match `demo` (T5: 5 overs × 6 legal balls, 2 innings, Mumbai Mavericks vs Delhi Strikers).
-- Runs with drift-aware scheduling at `SIMULATOR_INTERVAL_MS` (`2500ms` default, `< 3000ms` requirement), guarded by a MongoDB `SimulatorLease` fencing token so deliveries never overlap.
-- Automatically transitions between innings and calls `startNextCycle()` after match completion while keeping `seq` strictly increasing forever.
-
-### Prediction Scoring & Locking
-- Exact bucket values: `"0-5"`, `"6-10"`, `"11+"` (total over runs including wides and no-balls).
-- Scoring: **Exact match = 10 pts**, **adjacent bucket = 3 pts**, **otherwise = 0 pts**.
-- One prediction per fan per `(matchId, cycleId, innings, over)`, enforced by a unique compound index.
-- An over locks immediately on its **first delivery** (including wides and no-balls), guarded by a transactional `Match.predictionGuard` write-write conflict.
-- Over completion, early chases, and all-out innings settle idempotently in the background and broadcast `predictions_settled` + `leaderboard_update`. Never-started overs are voided.
-
-### AI Commentary, Moderation & Ask the Match
-- **Moderation (`M5`):** Cloudflare Workers AI classifies messages in English, Hindi, and Hinglish into strict `ALLOW` / `BLOCK`. Abusive text returns HTTP `422` without persisting or broadcasting; provider errors fail closed with HTTP `503`.
-- **Commentary (`M6a`):** Never blocks ball broadcasts. Generates complete sentence templates with strict placeholder allowlists cached under **11 reusable base keys** (`COMMENTARY_CACHE_VERSION = "v7"`), deterministically substituting authoritative player names, runs, extras, dismissal modes, and free-hit rules for all **28** delivery signatures.
-### Ask the Match (`M6b`)
-- Uses Cloudflare Workers AI solely to classify natural-language questions into allowlisted intents (with deterministic fallback for chase questions and malformed JSON). All numbers and player names are computed deterministically from MongoDB, refusing speculative or unavailable stats.
-
-### Offline Scorecard PWA (Bonus)
-- **Installability:** Valid [manifest.webmanifest](client/public/manifest.webmanifest) (`name: "Krikbuzz Live"`, `short_name: "Krikbuzz"`, `display: "standalone"`, dark navy `#080D17` theme) with logo-matched `192×192`, `512×512`, `maskable 512×512`, and `180×180` Apple touch PNG icons under `client/public/icons/`.
-- **App-shell caching:** A build-time Vite plugin in [vite.config.js](client/vite.config.js) emits `client/dist/sw.js` with a content-hashed `krikbuzz-shell-<hash>` cache listing HTML, hashed JS/CSS bundles, local Inter `.woff2` fonts, manifest, and icons. Registered in **production builds only** via `register('/sw.js', { updateViaCache: 'none' })`. Uses network-first navigation (offline fallback to `/index.html` for `/`, `/?tab=scorecard`, `/login`, `/signup`) and cache-first static assets, skips failed responses, and deletes outdated `krikbuzz-shell-*` caches on activation.
-- **Public-only scorecard storage:** [offlineScorecard.js](client/src/utils/offlineScorecard.js) saves **one bounded record per matchId** in IndexedDB (`krikbuzz-offline` / `scorecards`). Persists **only fully reconstructed authoritative match state** from `useLiveMatch.js` (never raw partial/transition WS payloads), enforces monotonic `(cycleId, lastSeq)` writes, and strips all private data (no tokens, user profiles, emails, chat history, predictions, or AI questions).
-- **Offline UX & reconnection:** Displays `"Offline — Last saved scorecard"` with the saved date/time, hides `LIVE` badges on cached data, auto-opens Scorecard on desktop when offline, keeps both innings selectable offline, shows an empty state with retry when no saved snapshot exists, and disables predictions, chat, and Ask AI honestly (no offline action queueing). Returning online triggers an authoritative REST snapshot sync (handling missed innings and full cycle rollovers) and maintains a single active WebSocket.
-- **Strict isolation:** Service worker never intercepts non-`GET` requests, `/api/*`, `/ws`, cross-origin requests, or requests carrying `Authorization`.
-- **Manual demo / installation:** Build & run in production (or open `https://krikbuzz-live-2.deployinn.com` after deploying), visit once online, install via browser **"Install Krikbuzz Live"** / iOS **"Add to Home Screen"**, toggle DevTools **Network → Offline**, refresh or open `/?tab=scorecard`, switch between innings, then toggle back online to verify live catch-up.
-
-### Voice Ask the Match (Bonus)
-- **Voice input:** Uses browser-native `SpeechRecognition` / `webkitSpeechRecognition` (`en-IN` default) behind feature detection. Activates strictly after explicit microphone button click, displays a `"Listening…"` status with interim transcript and **Cancel** button, prevents duplicate `isFinal` submissions, and submits finalized question text once through the existing `POST /api/matches/:id/ask` handler while preserving manual text input, drafts, and suggestion chips.
-- **Spoken answers:** Uses `speechSynthesis` / `SpeechSynthesisUtterance` to automatically speak answers to voice-submitted questions (never manually typed questions) where browser policies allow. Converts cricket notation naturally for speech (`84/2` → `"84 for 2"`, `3.4 overs` → `"3 point 4 overs"`, `CRR`/`RRR`/`SR`/`WD`/`NB`) without altering the displayed authoritative text. Provides accessible **Speak** / **Stop** controls and stops prior speech before recording or speaking again.
-- **Privacy & lifecycle:** No audio is recorded, stored, or sent to the backend — only finalized transcript text is sent to `/api/matches/:id/ask`. Browser speech recognition may be processed by the browser vendor's cloud service depending on browser/OS settings (it is **not** guaranteed to run locally). Recognition and speech synthesis cancel cleanly on unmount, leaving Ask AI, going offline, or hiding the tab.
-- **Browser limitations & manual testing:** Web Speech recognition is supported in Chrome/Edge (and partially Safari); unsupported browsers (e.g., Firefox) show a disabled `MicOff` button with manual typing fully usable. To test with a real microphone: open Ask AI on HTTPS or `localhost`, tap the mic, grant permission, ask *"Who is the top scorer?"*, verify transcript + single API call + spoken answer + Stop/Speak buttons, test denying permission, and confirm switching tabs stops recording.
-
-### Web Push Notifications for Wickets (Bonus)
-- **Architecture:** Established `web-push` npm package (VAPID) on Node.js + native `Notification`, `PushManager`, and existing `client/sw.js` (`push` and `notificationclick` handlers) — zero Firebase or paid services.
-- **Optional VAPID setup:** Generate keys locally (never commit private keys) using:
-
-  ```bash
-  npx web-push generate-vapid-keys
-  ```
-
-  Set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` (`mailto:` or `https://` URI) in `server/.env` or deployment secrets. Missing VAPID keys never break startup, live scoring, or existing APIs.
-- **Endpoints:**
-  - `GET /api/push/public-key` (Public, `no-store`) → `{ enabled, publicKey }` (never exposes private key)
-  - `GET /api/push/status?matchId=demo` (Bearer JWT, `no-store`) → `{ configured, subscribed, matchId }`
-  - `POST /api/push/subscriptions` (Bearer JWT, `no-store`) → validates HTTPS trusted push-service endpoint allowlist (blocks `localhost`, IP literals, private networks, arbitrary domains) and keys; upserts per `{ userId, matchId, endpoint }`
-  - `DELETE /api/push/subscriptions` (Bearer JWT, `no-store`) → removes strictly the calling user's own matching endpoint (cross-user isolated)
-- **Wicket delivery flow:** Triggered strictly **after** successful persistence and WebSocket ball broadcast (both continuous simulator and admin `POST /api/matches/:id/simulate`). Bounded concurrency (`5`), short TTL (`60s`), FIFO event deduplication by `(matchId, cycleId, seq)`, per-endpoint batch dedup, authoritative player/team/score/overs text only, automatic cleanup on HTTP `404`/`410`, and full error isolation.
-- **Browser limitations & manual testing:** Requires HTTPS (or `localhost`), explicit user click on the navbar bell, and browser/OS support (iOS Safari requires adding the PWA to the Home Screen first). After configuring `VAPID_*` in production: log in, click the bell → **Enable wicket alerts**, allow permission, close the tab, wait for a wicket in `demo`, verify the OS notification arrives and clicking it focuses/opens Krikbuzz Live, then click **Disable alerts** (or log out) to confirm cleanup.
-
-### AI Innings Summary — G2
-- **Constrained grounding:** On innings completion (simulator or admin simulate, including early chase, all-out, and low-scoring innings), the server deterministically extracts candidate facts (top batter, leading wicket-taker, boundaries, most productive over, extras, economy bowler, innings total). `@cf/ibm-granite/granite-4.0-h-micro` returns strict JSON `{ "summary": "...", "highlightIds": ["id1","id2","id3"] }`. The server validates the 1-sentence summary against allowed numbers, involved players, and speculative words, and **renders the exact 3 highlights directly from authoritative server facts** so hallucinated highlight stats are impossible.
-- **Persistence & delivery:** Stored in MongoDB (`InningsSummary`, unique `{ matchId, cycleId, inningsNumber }`) once per innings, never per client, and broadcast via `innings_summary` WS event after live balls without affecting ball `seq` or payloads. Failures mark `status: "failed"` after bounded retry (`1` retry) and never display fallback text as AI-generated.
-- **Auto-loop readability:** `GET /api/matches/:id/summaries` and `useLiveMatch` preserve the previous completed cycle's 2nd-innings summary (`previousMatchSummary`) so users can keep reading it after the demo match loops without delaying the simulator.
-- **Manual verification script:** `node server/src/scripts/verifyInningsSummary.js` (uses synthetic normal, low-scoring, and early-chase fixtures without Atlas; prints generated summaries, 3 highlights, validation outcomes, token usage, and daily neuron estimate at `2500ms` cadence).
+| Method / Protocol | Endpoint | Auth | Contract |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | Public | `200` `{"status":"ok"}` |
+| `POST` | `/api/auth/signup` | Public | `{email,password,name}` → `201` `{token,user}` (`role: "fan"`) |
+| `POST` | `/api/auth/login` | Public | `{email,password}` → `200` `{token,user}` |
+| `GET` | `/api/auth/me` | Bearer JWT | `200` `{user}` |
+| `GET` | `/api/matches` | Public | `200` list of matches (includes `demo`) |
+| `GET` | `/api/matches/:id` | Public | `200` authoritative match snapshot + `lastSeq` |
+| `GET` | `/api/matches/:id/balls?since=<seq>` | Public | `200` `{"balls":[...]}` (hot + archived, ascending `seq`) |
+| `GET` | `/api/matches/:id/summaries` | Public | `200` completed cycle summaries + `previousMatchSummary` |
+| `POST` | `/api/matches/:id/simulate` | Admin JWT | `200` simulated ball + updated state (`401`/`403` otherwise) |
+| `POST` | `/api/matches/:id/predictions` | Bearer JWT | `{innings,over,bucket}` (`"0-5"\|"6-10"\|"11+"`) → `201` (`409` locked/duplicate) |
+| `GET` | `/api/matches/:id/predictions/me` | Bearer JWT | `200` caller's predictions & eligibility |
+| `GET` | `/api/matches/:id/leaderboard` | Public | `200` ranked cumulative points across cycles |
+| `GET` | `/api/matches/:id/chat` | Public | `200` `{"messages":[...]}` (latest 50 chronological) |
+| `POST` | `/api/matches/:id/chat` | Bearer JWT | `{text}` (1–300 chars) → `201`; `422` AI-blocked; `429` + `Retry-After`; `503` AI unavailable |
+| `POST` | `/api/matches/:id/ask` | Public | `{question}` → `200` `{"answer":"..."}` |
+| `GET` / `POST` / `DELETE` | `/api/push/{public-key,status,subscriptions}` | Public key; others JWT | VAPID config & user-isolated push subscription management (`no-store`) |
+| `WS` | `/ws?matchId=demo&since=<seq>` | Public | JSON `type:"ball"` with monotonic `seq`; `partial` (ordinary live), `transition` (innings/match/cycle breaks), stateless ordered replay; room events: `cycle_started`, `predictions_settled`, `leaderboard_update`, `chat_message`, `commentary`, `innings_summary` |
 
 ## Testing & Verification
 
-Run the automated checks locally (uses isolated `MongoMemoryReplSet` and mocked AI — never touches Atlas or Cloudflare):
-
 ```bash
-npm test                 # Vitest suite (server/tests/)
+npm test                 # Vitest suite (uses isolated MongoMemoryReplSet + mocked AI)
 npm run build            # Vite production build -> client/dist
 npm audit --omit=dev     # Production dependency audit
 ```
 
-**Latest verified results:**
-- `npm test`: **20 / 20 test files, 161 / 161 tests passed** (includes `server/tests/competitionContract.test.js` covering all mandatory endpoints, interleaved WS events, and secret non-exposure, plus `server/tests/pwaAssets.test.js` for PWA manifest, icons, SW safety, and offline scorecard sanitization).
-- `npm run build`: succeeded cleanly with no mock fixtures in `client/dist`.
-- `npm audit --omit=dev`: **0 vulnerabilities**.
+**Latest verified results:** `185/185` tests passing across `24` test files (including `competitionContract.test.js`, `groundingRegression.test.js`, `inningsSummary.test.js`, `pwaAssets.test.js`, `voiceAsk.test.js`, and `webPush.test.js`), clean production build, and `0` production audit vulnerabilities.
 
-### Optional Manual Verification Scripts
+Optional manual verification scripts live under `server/src/scripts/` (`verifyProductionWebSocket.js`, `verifyWebSocketLoad.js`, `verifyCloudflareAI.js`, `verifyAICommentary.js`, `verifyAskMatch.js`, `verifyInningsSummary.js --fixtures-only`).
 
-Scripts under `server/src/scripts/` are included for evaluator/maintainer verification and are not run as part of `npm test`:
+## Testing the Bonus Features
 
-- `verifyWebSocketLoad.js` — local 50-client WS load & reconnect test
-- `verifyProductionWebSocket.js` — 7-phase production WSS verifier (handshake, catch-up, 30 steady-state balls, disconnect, reconnect handshake, ordered replay, post-reconnect live balls)
-- `verifyCloudflareAI.js` — manual live Cloudflare moderation check (requires configured Cloudflare env vars)
-- `verifyAICommentary.js` — manual live commentary cache warm-up/check (`--keys`, `--debug`)
-- `verifyAskMatch.js` — manual live Ask the Match intent check
-
-## Deployment
-
-The repository ships a multi-stage [Dockerfile](Dockerfile) (`node:24-bookworm-slim`) and [.dockerignore](.dockerignore) that build `client/dist`, prune dev dependencies (`npm ci --omit=dev`), skip `mongodb-memory-server` downloads, exclude all `.env*` files, bind to `0.0.0.0:$PORT` (default `8080`), run as the non-root `node` user, and start via `npm start`.
-
-Required production environment variables: `NODE_ENV=production`, `MONGODB_URI`, `JWT_SECRET` (plus `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` for live AI features). Missing `MONGODB_URI` or `JWT_SECRET` aborts startup before listening.
-
-### Production WebSocket Verification Results
-
-Measured against `https://krikbuzz-live-2.deployinn.com` (read-only, 50 simultaneous WSS clients initialized from live `lastSeq`, plus 10-client disconnect/reconnect replay after 5 missed deliveries):
-
-| Run | Mode / Notes | Clients | Steady-State Balls | Missing / Dup / OOO | Reconnect Recovery | Avg Live Payload | Spread Avg / P95 / Max | Deliveries `> 1s` Spread |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-22 (Task 12.3 baseline) | Initial harness (handshake/replay overlap) | 50/50 | 20 (`1,050/1,050` msgs) | 0 / 0 / 0 | 10/10 | — | `393.95` / `1,702.01` / `3,072.08 ms` | max interval `3,743.88 ms` (`1/20 > 3s`) |
-| 2026-12-23 (Task 18.2, pre-P1) | 7-phase isolated harness, full `matchState` | 50/50 | 30 (`1,500/1,500` msgs) | 0 / 0 / 0 | 10/10 | `10,477 B` (max `16,484 B`) | `680.69` / `1,261.49` / `1,287.60 ms` | `6/30` (max interval `2,533.58 ms`) |
-| **2026-12-23 (Task 18.4, latest)** | **7-phase isolated harness, `partial`/`full` payloads** | **50/50** | **30 (`1,500/1,500` msgs)** | **0 / 0 / 0** | **10/10** | **`4,044 B` (−61.4%)** | **`286.25` / `433.12` / `1,322.12 ms`** | **`1/30` steady-state, `1/3` post-reconnect** |
-
-- **Local vs. remote measurement distinction:** The isolated local 50-client test (`MongoMemoryReplSet`, loopback) measured avg spread `7.23 ms` / max `12.90 ms` (and Task 10 local post-commit latency avg `2.97 ms` / max `13.92 ms`). Remote production figures measure **first-to-last client receipt spread** from one external vantage point — not true server-to-client one-way latency (cross-clock differences between server and client are unreliable). No significant test-client event-loop stalls were observed in the latest run.
-- Because `1/30` steady-state deliveries and `1/3` post-reconnect deliveries exceeded `1,000 ms` fan-out spread in the latest remote run, **strict sub-second delivery for every packet over the public internet is not claimed as guaranteed.**
+1. **Offline Scorecard PWA:** Visit the production build once online, install via browser prompt, open DevTools **Network → Offline**, reload or open `/?tab=scorecard`, switch innings, and verify the offline banner + disabled online actions. Return online to verify live catch-up.
+2. **Voice Ask the Match:** On HTTPS or `localhost` (Chrome/Edge/Safari), open **Ask AI**, tap the mic button, grant permission, ask *"Who is the top scorer?"*, and confirm transcript submission, spoken answer, and **Stop**/**Speak** controls. Manual typing never auto-speaks.
+3. **Web Push Notifications for Wickets:** Configure `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` on HTTPS production, sign in, click the navbar bell → **Enable wicket alerts**, allow permission, close the tab, and wait for a wicket in `demo`. Click the alert to reopen Krikbuzz Live.
 
 ## Known Limitations
 
-- **M3 tail latency outliers:** Production WS functional integrity is `100%` (zero gaps, duplicates, or ordering errors across 50 clients and 10 reconnects), but occasional tail spikes (`1/30` steady-state, `1/3` post-reconnect `> 1s` spread) occur across the public internet / single-node host.
-- **Single-instance scaling:** WebSocket rooms and the chat `5/10s` rolling rate limiter live in process memory (interfaces are designed for future Redis Pub/Sub and shared-store replacement — not yet implemented).
-- **Live AI verification scope:** Automated tests mock Cloudflare Workers AI. Live `v6` commentary passed `28/28` signatures (`22.23` initial neurons); final `v7` attribution fixes, chat moderation, and Ask the Match live provider calls require running the manual verification scripts with real credentials.
-- **Accessibility verification:** Automated and headless Chrome checks cover 8 viewports (`320px`–`1440px`), keyboard navigation, focus trapping, and ARIA relationships, but physical-device and screen-reader (NVDA/VoiceOver) passes have not been performed.
-- **Storage ceiling:** Atlas M0 (`512 MiB`) projections show `~129 MiB` (~`25%`) through 31 January 2027 without WiredTiger compression (see [ARCHITECTURE.md](ARCHITECTURE.md)).
+- **M3 tail latency:** Latest production test (`50` clients, `3,500/3,500` frames, `0` gaps/duplicates/OOO, `10/10` reconnects) measured `311.16 ms` avg / `143.10 ms` median / `1,204.26 ms` P95 / `2,859.16 ms` max spread, with `6/70` steady-state and `1/3` post-reconnect frames exceeding `1s`. Strict sub-second delivery for every packet over the public internet is **not guaranteed**.
+- **Single-instance scaling (G1 unimplemented):** WebSocket rooms and the `5/10s` chat rate limiter live in process memory; Redis Pub/Sub multi-instance scaling is not implemented.
+- **Verification scope:** Automated tests mock Cloudflare Workers AI, `web-push`, and Web Speech APIs. Live provider checks, physical-device screen-reader passes, real microphone tests, and real background push delivery require manual verification.
+- **Voice & push browser support:** Web Speech recognition is browser/vendor-dependent (may process audio in vendor cloud services); iOS Safari requires Home Screen installation for Web Push.
 
-## AI Usage Log
+<details>
+<summary>AI Usage Log</summary>
 
 | Date | Stage | How AI Was Used | Verification & Notes |
 | --- | --- | --- | --- |
@@ -317,7 +157,7 @@ Measured against `https://krikbuzz-live-2.deployinn.com` (read-only, 50 simultan
 | 2026-12-22 | Task 16: Non-Blocking AI Commentary (M6a) | Added `CommentaryJob` model (bounded recovery, deleted on completion, no historical backfill), `onlyIfEmpty` support in `attachBallCommentary()` (`ballArchive.js`), compact grounded `commentaryService.js` (`@cf/ibm-granite/granite-4.0-h-micro`, `max_tokens: 20`, neuron/daily projection helpers, strict anti-hallucination/consistency/numeric validator), non-blocking `CommentaryWorker` (`commentaryWorker.js`: explicit `start()`, synchronous dedup, bounded concurrency/queue/retries/backoff, graceful shutdown), env placeholders (`server/.env.example`, `env.js`), fire-and-forget scheduling in `matchSimulator.js` & `matchController.js`, startup/shutdown wiring in `server.js`, exact WS `commentary` broadcast (`wsServer.js`), `useLiveMatch.js` commentary patching (no `lastSeq`/`liveEvent` side effects), subtle `AI` pill in `CommentaryFeed.jsx`, manual `verifyAICommentary.js` (syntax-checked only), and `server/tests/aiCommentary.test.js`. Fixed two real catches found during testing: synchronous `schedulingKeys` dedup before DB upsert, and explicit `started` gate preventing worker activity when `app.js` is imported in tests. | Mocked-AI checks passed: `node --check verifyAICommentary.js`, `npm test` (15 files, 135/135 passed — 0 stray worker warnings), `npm run build` (`2.59s`), `npm audit --omit=dev` (`0` vulnerabilities), and isolated headless Chrome E2E (`aiBadgeBefore: false`, `staleIgnored: true`, `aiBadgeAfter: true`, `singleRowNoDup: true`, reload persistence, `0` overflow at `360/1440px`, `0` console/page errors). Real provider token counts and commentary quality remain for manual execution via `node server/src/scripts/verifyAICommentary.js`. |
 | 2026-12-22 | Task 16.1: AI Commentary Grounding & Budget Fix | Removed cumulative score, wickets, overs, and stats from `buildCompactBallFact()` so only the current delivery event is sent to the LLM. Tightened `COMMENTARY_SYSTEM_PROMPT` (`~21` tokens), lowered `temperature` to `0.1`, reduced `COMMENTARY_MAX_TOKENS` to `16`, and strengthened `validateCommentaryLine()` to reject all scoreboard/overs claims, decimals, speed/physical descriptors, contradictory zero-run claims, ungrounded digit and written numbers, wrong/missing dismissal types, missing free-hit/outcome mentions, and all 6 real bad Cloudflare outputs observed in live verification. Updated `projectDailyCommentaryUsage()` and `verifyAICommentary.js` to calculate projections from unrounded token totals including retry overhead. | Mocked-AI checks passed: `node --check`, `npm test` (15 files, 136/136 passed), `npm run build`, `npm audit --omit=dev` (`0` vulnerabilities). Fresh live Cloudflare token usage and rejection rate require manual execution of `node server/src/scripts/verifyAICommentary.js`. |
 | 2026-12-22 | Task 16.2: Natural Commentary Prompt & Targeted Retry Refinement | Using real Cloudflare run metrics (`9/12` valid, `44.5` in / `4.33` out tokens, `~4,866` neurons/day), updated `COMMENTARY_SYSTEM_PROMPT` to request lively paraphrased 4–8 word commentary (`max_tokens: 20`, `temperature: 0.3`), clarified `buildCompactBallFact()` for boundaries/dismissals/no-balls/free hits, allowed `catch` alongside `caught` for caught wickets, rejected bare label echoes (`COMMENTARY_MIN_WORDS = 3` + `verbatim_echo`), added `buildCorrectiveInstruction()` + `generateBallCommentaryWithRetry()` (wired into `commentaryWorker.js` via `lastErrorReason` and `verifyAICommentary.js`), and updated `projectDailyCommentaryUsage()` to incorporate actual retry call tokens directly via `deliveryCount`. | Mocked-AI checks passed: `node --check`, `npm test` (15 files, 137/137 passed — all 6 hallucination regressions preserved, 12 natural examples accepted, bare echoes rejected, targeted corrective retry verified), `npm run build` (`3.87s`). Live Cloudflare naturalness, first-attempt vs. final acceptance, and actual retry neuron total remain for manual execution via `node server/src/scripts/verifyAICommentary.js`. |
-| 2026-12-22 | Task 16.3: Semantic Commentary Caching (M6a) | Replaced per-ball LLM spending (`~9,342` projected neurons/day in live run) with persistent versioned semantic caching: added `CommentaryCache` model (`server/src/models/CommentaryCache.js`, unique `{ signature, version }`), canonical signature builder (`buildCommentarySignature()` in `commentaryService.js`), `COMMENTARY_CACHE_VERSION = 'v2'`, strengthened validator rejecting all 3 new live errors (`"Four boundaries, four runs scored!"`, `"Scampering 6 runs."`, `"Batter dismissed by bowled."`), `CommentaryCacheService` (`commentaryCache.js` with MongoDB & isolated memory stores, `3`-variation lazy background fill, concurrent-miss dedup, repeat-avoiding rotation, bounded `maxFillAttempts` + backoff, full hit/miss/token metrics), wired default `commentaryWorker` singleton to cache (preserving custom `generator` injection), updated `verifyAICommentary.js` (isolated in-memory cache across 22 signatures + steady-state replay), and added `server/tests/commentaryCache.test.js`. | Mocked-AI checks passed: `node --check` on all AI modules/script, `npm test` (16 files, 143/143 passed), `npm run build` (`4.08s`). Actual initial cache warm-up cost and live variation quality require manual execution of `node server/src/scripts/verifyAICommentary.js`. |
+| 2026-12-22 | Task 16.3: Semantic Commentary Caching (M6a) | Replaced per-ball LLM spending (`~9,342` projected neurons/day in live run) with persistent versioned semantic caching: added `CommentaryCache` model (`server/src/models/CommentaryCache.js`, unique `{ signature, version }`), canonical signature builder (`buildCommentarySignature()` in `commentaryService.js`), `COMMENTARY_CACHE_VERSION = 'v2'`, strengthened validator rejecting all 3 new live errors (`"Four boundaries, four runs scored!"`, `"Scampering 6 runs."`, `"Batter dismissed by bowled."`), `CommentaryCacheService` (`commentaryCache.js` with MongoDB & isolated memory stores, `3`-variation lazy background fill, concurrent-miss dedup, repeat-avoiding rotation, bounded `maxFillAttempts` + backoff, full hit/miss/token metrics), wired default `commentaryWorker` singleton to cache (preserving custom `generator` injection), updated `verifyAICommentary.js` (isolated in-memory cache across 22 signatures + steady-state replay), and added `server/tests/commentaryCache.test.js`. | Mocked-AI checks passed: `node --check` on all AI modules/script, `npm test` (16 files, 143/143 passed), `npm run build` (`4.08s`). Actual initial cache warm-up cost and live variation quality require manual execution via `node server/src/scripts/verifyAICommentary.js`. |
 | 2026-12-22 | Task 16.4: Dot-Ball Fix, Grounding Hardening & Full 28-Signature Coverage | Fixed root cause of dot-ball rejections (`scored` removed from dot forbidden word list so `"A dot ball, no runs scored."` passes), added harmless role-prefix stripping (`"Cricket commentator:"`), rejected `"Double/Triple free hit"`, invalid multi-run extras (`"No-ball, 1 run, 4 runs extras."`), and `"Wide delivery, free hit awarded"`, required free-hit-continues phrasing on wides during a free hit, clarified `buildCompactBallFact()` for no-balls/free-hit wides, bumped `COMMENTARY_CACHE_VERSION = 'v3'` to invalidate `v2`, expanded `verifyAICommentary.js` to all **28** reachable signatures (including 6 free-hit `no_ball` variants) with full replay miss tracking and honest `steadyStateZeroCostGuaranteed` flag, and added regression tests in `commentaryCache.test.js`. | Mocked-AI checks passed: `node --check`, `npm test` (16 files, 145/145 passed), `npm run build` (`3.95s`). Live `v3` warm-up across all 28 signatures remains for manual execution via `node server/src/scripts/verifyAICommentary.js`. |
 | 2026-12-22 | Task 16.5: Constrained AI-Assisted Composition (M6a) | Replaced error-prone 28-way full-sentence generation (`78/153` rejected in live run) with constrained AI-assisted composition: Cloudflare Granite generates short validated reaction phrases (`3–5` words, zero numbers/rules/player counts) cached under **11 reusable base keys** (`getCommentaryBaseKey()`, `validateBasePhrase()`, `generateBasePhrase()`) shared across standard and free-hit deliveries, while `composeBallCommentary()` deterministically inserts authoritative numbers, extras, dismissal modes, and free-hit rules for all **28** reachable signatures. Added invented player-count guard (`"3 batsmen score"`), bumped `COMMENTARY_CACHE_VERSION = 'v4'`, added deferred recovery cooldown (`5m`) so transient timeouts never permanently abandon uncovered signatures, and updated `verifyAICommentary.js` to warm the 11 base keys and verify factual correctness across all 28 composed signatures. | Mocked-AI checks passed: `node --check`, `npm test` (16 files, 145/145 passed — including all 28 composed signature checks, `"3 batsmen score"` rejection, standard/free-hit base-key reuse, and transient timeout recovery), `npm run build` (`8.56s`). Live `v4` warm-up across the 11 base keys and 28 signatures remains for manual execution via `node server/src/scripts/verifyAICommentary.js`. |
 | 2026-12-22 | Task 16.6: AI-Generated Sentence Templates (M6a) | Replaced standalone reactions (`"Stale Silence"`, `"Cricket bliss!"`) with complete AI-generated cricket sentence templates using targeted few-shot examples per base key (`BASE_KEY_SPECS`, `generateCommentaryTemplate()`, `validateCommentaryTemplate()`, `renderCommentaryTemplate()`), strict per-key placeholder allowlists (`{batter}`, `{bowler}`, `{fielder}`, `{batRuns}`, `{extraRuns}`, `{totalRuns}`), tightened `runs_4` generation/validation, rejection of match predictions/emotional fluff/no-ball causes (`overstep`, `front foot`, `waist-high`), deterministic free-hit suffixes, player-name lookup caching in `CommentaryWorker`, and `COMMENTARY_CACHE_VERSION = 'v5'`. Updated `verifyAICommentary.js` to print both templates and rendered sentences using synthetic player names across all 28 signatures. | Mocked-AI checks passed: `node --check`, `npm test` (16 files, 144/144 passed), `npm run build` (`2.31s`). Live `v5` template warm-up remains for manual execution via `node server/src/scripts/verifyAICommentary.js`. |
@@ -336,3 +176,8 @@ Measured against `https://krikbuzz-live-2.deployinn.com` (read-only, 50 simultan
 | 2026-12-23 | Task 26: Voice Ask the Match (Bonus) | Added zero-dependency browser-native Web Speech helpers (`client/src/utils/voiceSpeech.js`: `en-IN` default, feature detection, error mapping, cricket-aware TTS formatting), lifecycle-safe hook (`client/src/hooks/useVoiceAsk.js`: explicit-start only, interim/final transcript buffering, single-dispatch session guard, auto-cancel on unmount/tab-hide/offline, speech cancellation), minimal UI integration in `client/src/components/ai/AskMatch.jsx` (mic/stop/cancel/speak controls, preserved draft/clear/focus/chip behavior, no auto-speak on manual input), and unit tests (`server/tests/voiceAsk.test.js`). No backend, DB, or WS changes. | Verified via `npm run build`, mocked-SpeechRecognition/speechSynthesis headless Chrome E2E (`startedBeforeClick: 0`, `en-IN`, interim shown, duplicate `isFinal` sent `1` API request, TTS spoke `"84 for 2"` while displaying `"84/2"`, Stop/Speak toggle, manual input did not auto-speak, permission-denied fallback, tab-switch abort, offline mic disabled, unsupported-browser `MicOff` fallback, `0` overflow at `320/375/390/768/1440px`, `44×44` mobile mic, `0` console errors). Real microphone testing remains manual. |
 | 2026-12-23 | Task 27: Web Push Notifications for Wickets (Bonus) | Installed `web-push` in `server` workspace (`0` prod vulnerabilities), added optional `VAPID_*` placeholders (`server/.env.example`) & validation (`env.js`), `PushSubscription` model (unique `{ userId, matchId, endpoint }`), SSRF-safe trusted-host endpoint allowlist (`pushValidation.js`), bounded deduplicated non-blocking `WicketPushService` (`wicketPushService.js`: TTL `60s`, event & endpoint dedup, `404`/`410` auto-cleanup, authoritative wicket text only, zero secrets/endpoint logging), `/api/push/*` routes (`no-store`, cross-user isolated), post-broadcast triggers in `matchSimulator.js` & `matchController.js`, graceful drain in `server.js`, `push` & `notificationclick` handlers in `client/sw.js`, `usePushNotifications.js` (+ logout cleanup in `AuthContext.jsx`), accessible `NotificationBell.jsx` in `Navbar.jsx`, and `server/tests/webPush.test.js`. | Verified via mocked `web-push` integration tests (`MongoMemoryReplSet`), `npm test`, `npm run build`, `npm audit --omit=dev` (`0` vulnerabilities), `git diff --check`, and headless Chrome UI/responsive check (`320–1440px`, guest prompt, Escape focus restore, offline/SW cache audit). Real background push delivery requires configuring `VAPID_*` keys on HTTPS production and testing manually. |
 | 2026-12-24 | Task 28: AI Innings Summary with 3 Highlights (G2) | Added `InningsSummary` model (unique `{ matchId, cycleId, inningsNumber }`), deterministic fact extraction + constrained JSON LLM generation + server-rendered 3-highlight validation + non-blocking `InningsSummaryWorker` (`server/src/services/ai/inningsSummaryService.js`), public `GET /api/matches/:id/summaries` (including `previousMatchSummary` across cycle rollovers), WS `innings_summary` broadcast (`wsServer.js`), post-broadcast triggers (`matchSimulator.js`, `matchController.js`), graceful shutdown (`server.js`), Scorecard AI summary UI (`Scorecard.jsx`, `useLiveMatch.js`, `MatchCentrePage.jsx`, `api.js`), manual `server/src/scripts/verifyInningsSummary.js` (syntax-checked only), and `server/tests/inningsSummary.test.js`. | Verified via `node --check`, mocked-AI Vitest suite (`MongoMemoryReplSet` + WS), `npm run build`, `npm audit --omit=dev`, headless Chrome desktop/mobile layout check, and `git diff --check`. Live Cloudflare verification remains for manual execution of `node server/src/scripts/verifyInningsSummary.js`. |
+| 2026-12-25 | Task 29: AI Grounding Fixes & G1 Feasibility Assessment | Strengthened AI grounding in commit `5197748`: added pre-classification refusal guard and explicit delivery-count bounds (`recent_deliveries`, scoped `chase_status`-only LLM rescue) in `server/src/services/ai/askMatchService.js`; added `summaryOptions()` exact-claim validation in `server/src/services/ai/inningsSummaryService.js` rejecting ungrounded claims such as assigning a team total to the leading batter; added `server/tests/groundingRegression.test.js`. Also completed a read-only G1 Redis Pub/Sub feasibility assessment (G1 remains unimplemented). | Latest verified suite: `185/185` tests passing across `24` test files. |
+| 2026-12-25 | Task 30: Technical Walkthrough Study Guide | Inspected the implemented codebase and generated a code-specific personal study guide outside the repository (`WALKTHROUGH_NOTES.md`) without modifying application code or repository docs. | Read-only repository inspection; zero repository files modified. |
+| 2026-12-25 | Task 31: Final Competition Documentation Cleanup | Streamlined `README.md` (collapsible AI Usage Log) and `ARCHITECTURE.md` to match the implemented codebase, updated test counts (`185/185`, `24` files) and Mongoose model count (`11`), aligned WS payload terminology (`partial`, `transition`, stateless replay), documented Task 29 grounding fixes, marked G1 unimplemented, and recorded the latest production benchmark (`50` clients, `3,500/3,500` frames, `10/10` reconnects) with latency caveats. | Validated via line counts, `git diff --check`, `git diff --stat`, and `git status --short`. |
+
+</details>
